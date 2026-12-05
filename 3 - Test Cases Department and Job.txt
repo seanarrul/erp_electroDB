@@ -1,0 +1,55 @@
+#Test Cases: Department and Job Module (S3-TST-01)
+
+
+DEPT-01: View Department List
+Feature: Department Directory
+Pre-conditions: User is logged in with HR view rights
+Test Steps:
+1. Navigate to the HR module and open the Departments section
+2. Observe the department list loading
+Expected Result: Active departments load accurately with details such as department name, description, and employee count.
+
+DEPT-02: Add New Department
+Feature: Create Department
+Pre-conditions: User is logged in with department add rights
+Test Steps:
+1. Click Add Department
+2. Enter a valid department name and description
+3. Click Save
+Expected Result: New department record is created and appears immediately in the active department list.
+
+DEPT-03: Edit Department Details
+Feature: Update Department
+Pre-conditions: At least one active department exists
+Test Steps:
+1. Select an existing department and click Edit
+2. Update the department name or description
+3. Click Save
+Expected Result: Department details update cleanly without affecting assigned employees.
+
+DEPT-04: Department Delete Guard (Active Employees Assigned)
+Feature: Referential Integrity Guard
+Pre-conditions: A department has active employees or jobs linked to it
+Test Steps:
+1. Attempt to delete the department
+Expected Result: System blocks the deletion and displays a clear message stating the department cannot be deleted while active employees or jobs are assigned to it.
+
+---
+
+JOB-01: Add New Job Title
+Feature: Create Job
+Pre-conditions: At least one active department exists; user has job add rights
+Test Steps:
+1. Navigate to the Jobs section and click Add Job
+2. Enter job title, select a department, and define base job details
+3. Click Save
+Expected Result: New job role is created and linked properly to the selected department.
+
+JOB-02: Edit Job Details
+Feature: Update Job
+Pre-conditions: An active job record exists
+Test Steps:
+1. Select an existing job and click Edit
+2. Modify the job title or department assignment
+3. Click Save
+Expected Result: Job details update cleanly without data loss.
