@@ -1,0 +1,40 @@
+#Test Cases: Payment and Balance Tracking (S4-TST-02)
+
+PAY-01: Record Partial Payment
+Feature: Partial Payment Processing
+Pre-conditions: A sales transaction exists with a total amount of 1,000 and an unpaid balance of 1,000
+Test Steps:
+1. Open the sales transaction and click Record Payment
+2. Enter a payment amount of 400, select a payment method and date, and click Save
+Expected Result: Payment of 400 is logged in the payment history, remaining balance updates accurately to 600, and transaction status updates to Partially Paid.
+
+PAY-02: Record Full Remaining Balance Payment
+Feature: Balance Settlement
+Pre-conditions: A sales transaction has a remaining balance of 600
+Test Steps:
+1. Click Record Payment on the transaction
+2. Enter the exact remaining balance of 600 and click Save
+Expected Result: Payment is recorded, remaining balance updates to 0, and transaction status updates to Paid.
+
+PAY-03: Prevent Overpayment Beyond Remaining Balance
+Feature: Overpayment Guard
+Pre-conditions: A sales transaction has a remaining balance of 600
+Test Steps:
+1. Click Record Payment and enter an amount of 700
+2. Click Save
+Expected Result: System blocks the overpayment and displays a validation error stating the payment amount cannot exceed the remaining balance.
+
+PAY-04: Invalid Payment Amount Validation
+Feature: Input Validation
+Pre-conditions: Record Payment form is open
+Test Steps:
+1. Enter zero, a negative number, or leave the payment date blank
+2. Click Save
+Expected Result: Submission is rejected with error message.
+
+PAY-05: Customer Overall Outstanding Balance Calculation
+Feature: Customer Balance Aggregation
+Pre-conditions: A customer has multiple sales transactions with varying partial and unpaid balances
+Test Steps:
+1. Navigate to the Customer profile or balance summary view
+Expected Result: Customer total outstanding balance equals the exact sum of remaining unpaid balances across all their active sales transactions.
