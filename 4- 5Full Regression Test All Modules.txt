@@ -1,0 +1,32 @@
+# Full Regression Test: All Modules (S4-TST-05)
+
+
+Purpose: Verify that all modules built across Sprints 1, 2, 3, and 4 work together cohesively without regressions prior to final release sign-off.
+
+MOD-01: Authentication and Session Security (Sprint 1)
+Test Steps: Verify registration, login, logout, and direct URL protection when logged out.
+Expected Result: Authentication flows work smoothly and unauthenticated requests redirect to the login page.
+
+MOD-02: User Management and Superadmin Guards (Sprint 1)
+Test Steps: Verify adding/editing users, blocking/unblocking accounts, designating Admins, hiding Superadmins from standard Admins, and blocking removal of the last Superadmin.
+Expected Result: All user lifecycle actions and administrative safety guards function strictly as specified.
+
+MOD-03: Customer and Product Management with Price History (Sprint 2)
+Test Steps: Add and edit customers and products, update a product price, and inspect the Price History log.
+Expected Result: Records save accurately and Price History preserves chronological audit entries.
+
+MOD-04: Soft Delete, Restore, and Referential Integrity Guards (Sprint 2 & 3)
+Test Steps: Soft delete and restore standalone records, and attempt to delete parent records (Customer, Product, Department) that have active child links.
+Expected Result: Standalone records soft delete and restore cleanly; parent records with active children are strictly blocked from deletion.
+
+MOD-05: HR Department, Job, Employee, and Job History (Sprint 3)
+Test Steps: Create/edit departments, jobs, and employees; record a job/salary change with an effective date; verify salary visibility restrictions for unauthorized roles.
+Expected Result: HR records and chronological job/salary histories update cleanly, and salary fields remain hidden/protected for restricted users.
+
+MOD-06: Sales, Payments, and Reporting (Sprint 4)
+Test Steps: Create a backdated sale using price-as-of-date, record partial and full payments, and generate all seven reports with date range and Top N filters.
+Expected Result: Pricing, balances, and report totals match across all screens and PDF exports.
+
+MOD-07: Cross-System RBAC Enforcement (Sprints 1 to 4)
+Test Steps: Test restricted user accounts across UI menus, action buttons, and direct API calls for Users, Customers, Products, Prices, HR, Salaries, Sales, Payments, and Reports.
+Expected Result: Every layer enforces assigned rights consistently.
