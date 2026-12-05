@@ -1,0 +1,21 @@
+#Test: Salary Visibility and HR Per-Right Permission Matrix (S3-TST-04)
+
+
+Execution Requirement: Verify each specific HR: UI Menu visibility, and UI Action Buttons/Fields.
+
+Permission Right: Department and Job Management (Add / Edit / Delete)
+* Role with Department/Job Rights: Add, Edit, and Delete buttons visible and enabled
+* Role without Department/Job Rights: Action buttons hidden or disabled
+
+Permission Right: Employee Management (Add / Edit / Delete)
+* Role with Employee Rights: Add Employee, Edit, and Delete/Restore buttons visible and enabled
+* Role without Employee Rights: Management buttons hidden or disabled
+
+Permission Right: Salary Visibility (View Salary and Salary History)
+* Role with Salary View Right: Employee salary figures are visible in the directory, employee profile, and Job History tab
+* Role without Salary View Right (Standard HR Staff without Salary Access): Salary fields are hidden or masked in the UI directory, profile, and Job History
+
+Permission Right: Salary Edit / Job History Modification
+* Role with Salary Edit Right: Salary input fields are editable during employee creation or job updates
+* Role without Salary Edit Right: Salary input fields are read-only or hidden even if the user has general Employee Edit rights
+
