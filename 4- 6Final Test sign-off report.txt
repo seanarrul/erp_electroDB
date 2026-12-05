@@ -1,0 +1,20 @@
+#Final Test Sign-Off Report (S4-TST-06)
+
+
+##Summary of Tested Modules and Coverage
+
+1. Sprint 1 - Authentication, User Management, and RBAC Core
+   Status: Passed
+   Coverage: Registration, login/logout, user lifecycle (add, edit, block/unblock, approve), Superadmin role designation, Admin visibility guard, last-Superadmin protection guard, and core RBAC enforcement.
+
+2. Sprint 2 - Customer, Product, Price History, and Soft Delete/Restore
+   Status: Passed
+   Coverage: Customer and product CRUD operations, chronological price history audit logging, soft delete and restore workflows, active child deletion guards, and per-right permissions (including separate product price rights).
+
+3. Sprint 3 - Human Resources, Job History, and Salary Privacy
+   Status: Passed
+   Coverage: Department, job, and employee management, job and salary change logging with effective dates, department active-employee delete guards, and strict salary visibility/edit permission controls.
+
+4. Sprint 4 - Sales Transactions, Payments, Balances, and Seven Reports
+   Status: Passed
+   Coverage: Sales order creation, price-as-of-date historical lookup, partial and full payment processing, overpayment protection, customer balance aggregation, all seven reports (with date range, Top N, per-report permissions, and Print/Save as PDF), end-to-end lifecycle verification, and full cross-module regression.
