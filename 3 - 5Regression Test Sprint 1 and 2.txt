@@ -1,0 +1,36 @@
+#Regression Test: Sprint 1 and 2 (S3-TST-05)
+
+
+Purpose: Confirm that Sprint 3 HR features (Department, Job, Employee, Job History, and Salary Permissions) have not broken existing Sprint 1 or Sprint 2 functionality.
+
+S1-01: Authentication and Session Lifecycle (Sprint 1)
+Test Steps: Register a new test account, log in with valid credentials, verify dashboard access, and log out.
+Expected Result: Registration creates the account directly without pending approval blocks, login succeeds cleanly, and logout terminates the session immediately.
+
+S1-02: User Management and Superadmin Guards (Sprint 1)
+Test Steps:
+  1. Log in as Superadmin, create/edit/block/unblock a user, and designate an Admin.
+  2. Log in as a standard Admin and verify Superadmin accounts are hidden or protected.
+  3. Attempt to remove or demote the last active Superadmin.
+Expected Result: User lifecycle actions work properly, Superadmin permissions apply immediately without secondary approval, and both Admin visibility and last-superadmin guards hold.
+
+S2-01: Customer Module Operations (Sprint 2)
+Test Steps: Navigate to Customers, add a new customer, edit their details, and search for the record.
+Expected Result: All customer directory, creation, editing, and search functions work without errors.
+
+REG-S2-02: Product and Price History Tracking (Sprint 2)
+Test Steps: Navigate to Products, create a product with an initial price, update its price, and check the Price History log.
+Expected Result: Product updates cleanly and Price History logs the old price, new price, timestamp, and user accurately.
+
+REG-S2-03: Soft Delete, Restore, and Active Child Guards (Sprint 2)
+Test Steps:
+  1. Soft delete and restore a standalone customer or product.
+  2. Attempt to delete a customer or product linked to active child records.
+Expected Result: Standalone records soft delete and restore cleanly, while records with active children are strictly blocked from deletion.
+
+REG-S2-04: Cross-Module RBAC Enforcement (Sprints 1 and 2)
+Test Steps: Log in with restricted test accounts and verify UI menus, action buttons, Customers, Products, and Price fields.
+Expected Result: Unauthorized menus and buttons remain hidden.
+
+
+
