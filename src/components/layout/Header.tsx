@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
-import { Bell, ChevronDown, Menu, LogOut, ShieldCheck } from 'lucide-react';
+import { ChevronDown, Menu, LogOut, ShieldCheck } from 'lucide-react';
 import { useSidebar } from './SidebarContext';
 import { logoutAction } from '@/app/actions/auth';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
@@ -16,7 +16,7 @@ interface HeaderProps {
 }
 
 export function Header({ userRole = 'Admin', userName = 'Administrator' }: HeaderProps) {
-  const [dateString, setDateString] = useState<string>('Nov 6, 2026');
+  const [dateString, setDateString] = useState<string>('');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const { toggleMobileSidebar } = useSidebar();
@@ -24,6 +24,7 @@ export function Header({ userRole = 'Admin', userName = 'Administrator' }: Heade
   useEffect(() => {
     const now = new Date();
     const formatted = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Manila',
       month: 'short',
       day: 'numeric',
       year: 'numeric',
@@ -65,7 +66,7 @@ export function Header({ userRole = 'Admin', userName = 'Administrator' }: Heade
   const roleLabel = roleLabels[String(userRole)] || String(userRole);
 
   return (
-    <header className="h-14 bg-surface-1 border-b border-border px-4 sm:px-6 md:px-8 flex items-center justify-between gap-3 shrink-0 select-none relative z-30 font-sans transition-colors duration-150">
+    <header className="h-14 bg-bg border-b border-border px-4 sm:px-6 md:px-8 flex items-center justify-between gap-3 shrink-0 select-none relative z-30 font-sans transition-colors duration-150">
       {/* Left: Mobile Toggle only (Redundant header breadcrumb removed per user request) */}
       <div className="flex items-center gap-3">
         <button
@@ -84,22 +85,16 @@ export function Header({ userRole = 'Admin', userName = 'Administrator' }: Heade
         <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-border bg-surface-2 font-mono text-[10px] text-text-muted shadow-2xs">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
           <span className="font-semibold text-emerald-600 dark:text-emerald-400">ACTIVE</span>
-          <span className="opacity-30">|</span>
-          <span>{dateString}</span>
+          {dateString && (
+            <>
+              <span className="opacity-30">|</span>
+              <span>{dateString}</span>
+            </>
+          )}
         </div>
 
         {/* Pill Capsule Theme Toggle */}
         <ThemeToggle variant="pill" />
-
-        {/* Notification Bell */}
-        <button
-          type="button"
-          title="Notifications"
-          aria-label="Notifications"
-          className="relative p-1.5 text-text-muted hover:text-text hover:bg-surface-2 rounded-[2px] transition-colors cursor-pointer"
-        >
-          <Bell className="w-4 h-4" />
-        </button>
 
         {/* User Profile Dropdown */}
         <div className="relative" ref={menuRef}>
