@@ -7,8 +7,19 @@ import { Modal } from '@/components/ui/Modal';
 import { RightSideKpiPanel, type KpiCardItem } from '@/components/ui/RightSideKpiPanel';
 import { AddCustomerModal } from './AddCustomerModal';
 import { EditCustomerModal } from './EditCustomerModal';
-import { deleteCustomerAction, restoreCustomerAction } from '@/app/actions/customers';
-import type { CustomerItem, CustomerMetrics, CustomerAuditLogItem } from '@/lib/data/customers';
+import { CustomerDetailPanel } from './CustomerDetailPanel';
+import {
+  deleteCustomerAction,
+  restoreCustomerAction,
+  getCustomerDetailAction,
+} from '@/app/actions/customers';
+import type {
+  CustomerItem,
+  CustomerMetrics,
+  CustomerAuditLogItem,
+  CustomerDetailData,
+} from '@/lib/data/customers';
+import { formatAuditSummary, formatAuditTimestamp } from '@/lib/audit-types';
 import {
   Search,
   UserPlus,
@@ -21,12 +32,14 @@ import {
   ChevronRight,
   History,
   FileText,
+  Receipt,
 } from 'lucide-react';
 
 interface CustomersMainViewProps {
   initialCustomers: CustomerItem[];
   metrics: CustomerMetrics;
   recentAudits?: CustomerAuditLogItem[];
+  initialCustomerDetail?: CustomerDetailData | null;
   userRole?: string;
   userRights?: string[];
 }
@@ -35,6 +48,7 @@ export function CustomersMainView({
   initialCustomers,
   metrics,
   recentAudits = [],
+  initialCustomerDetail = null,
   userRole = 'admin',
   userRights = [],
 }: CustomersMainViewProps) {
@@ -58,12 +72,31 @@ export function CustomersMainView({
   const [pageSize, setPageSize] = useState<number>(10);
   const [currentPage, setCurrentPage] = useState<number>(1);
 
-  // Modals
+  // Modals & Payment Drawer
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<CustomerItem | null>(null);
   const [deletingCustomer, setDeletingCustomer] = useState<CustomerItem | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<CustomerDetailData | null>(initialCustomerDetail);
+  const [loadingDetailCustNo, setLoadingDetailCustNo] = useState<string | null>(null);
   const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
   const [auditTab, setAuditTab] = useState<'roster' | 'logs'>('roster');
+
+  const handleOpenCustomerPayments = async (custNo: string) => {
+    setActionError(null);
+    setLoadingDetailCustNo(custNo);
+    try {
+      const res = await getCustomerDetailAction(custNo);
+      if (res.success && res.data) {
+        setSelectedDetail(res.data);
+      } else {
+        setActionError(res.error || 'Failed to load customer payment ledger.');
+      }
+    } catch {
+      setActionError('Failed to load customer payment ledger.');
+    } finally {
+      setLoadingDetailCustNo(null);
+    }
+  };
 
   // Action status
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -108,7 +141,7 @@ export function CustomersMainView({
     }
 
     return result;
-  }, [initialCustomers, statusFilter, searchQuery]);
+  }, [initialCustomers, statusFilter, searchQuery, isAdmin]);
 
   // Pagination calculation
   const totalItems = filteredCustomers.length;
@@ -201,7 +234,7 @@ export function CustomersMainView({
           <button
             type="button"
             onClick={() => setIsAuditModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-750 transition-colors shadow-sm cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-sm cursor-pointer"
           >
             <History className="h-3.5 w-3.5 text-slate-500" />
             <span>Audit Trail</span>
@@ -306,7 +339,7 @@ export function CustomersMainView({
                 <button
                   type="button"
                   onClick={() => setIsAddOpen(true)}
-                  className="bg-[#001A2B] hover:bg-[#00263E] text-white shrink-0 text-xs px-3.5 py-1.5 font-medium rounded-md flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                  className="bg-[#001A2B] hover:bg-[#00263E] text-white dark:bg-primary-bg dark:hover:bg-[#EFE2C4] dark:active:bg-[#E4D3AE] dark:text-primary-fg border border-transparent dark:border-[#E6D5B3] shrink-0 text-xs px-3.5 py-1.5 font-medium rounded-md flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
                 >
                   <UserPlus className="h-3.5 w-3.5" />
                   <span>Add Customer</span>
@@ -320,14 +353,14 @@ export function CustomersMainView({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-850/80 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                    <th scope="col" className="px-4 py-3 font-mono">CUST NO</th>
-                    <th scope="col" className="px-4 py-3">CUSTOMER NAME</th>
-                    <th scope="col" className="px-4 py-3">ADDRESS</th>
-                    <th scope="col" className="px-4 py-3">PAY TERMS</th>
-                    {isAdmin && <th scope="col" className="px-4 py-3">STATUS</th>}
-                    {isAdmin && <th scope="col" className="px-4 py-3">STAMP</th>}
-                    <th scope="col" className="px-4 py-3 text-right">ACTIONS</th>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-800/80 text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                    <th scope="col" className="px-2 py-3 font-mono">CUST NO</th>
+                    <th scope="col" className="px-2 py-3">CUSTOMER NAME</th>
+                    <th scope="col" className="px-2 py-3">ADDRESS</th>
+                    <th scope="col" className="px-2 py-3">TERMS</th>
+                    {isAdmin && <th scope="col" className="px-2 py-3">STATUS</th>}
+                    {isAdmin && <th scope="col" className="px-2 py-3">STAMP</th>}
+                    <th scope="col" className="px-2 py-3 text-right">ACTIONS</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -354,38 +387,38 @@ export function CustomersMainView({
                           }`}
                         >
                           {/* CUST NO */}
-                          <td className="px-4 py-3 font-mono font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                          <td className="px-2 py-2.5 font-mono font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
                             {cust.custNo}
                           </td>
 
                           {/* CUSTOMER NAME */}
-                          <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
+                          <td className="px-2 py-2.5 font-medium text-slate-900 dark:text-slate-100 max-w-[125px] truncate" title={cust.custName}>
                             <span className={isDeleted ? 'line-through text-slate-500' : ''}>
                               {cust.custName}
                             </span>
                           </td>
 
                           {/* ADDRESS */}
-                          <td className="px-4 py-3 text-slate-600 dark:text-slate-300 max-w-xs truncate" title={cust.address}>
+                          <td className="px-2 py-2.5 text-slate-600 dark:text-slate-300 max-w-[130px] truncate" title={cust.address}>
                             {cust.address}
                           </td>
 
                           {/* PAY TERMS */}
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                          <td className="px-2 py-2.5 whitespace-nowrap">
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                               {formatPayTermDisplay(cust.payterm)}
                             </span>
                           </td>
 
                           {/* STATUS (Item 4 in Fig 3.3 - Admin only) */}
                           {isAdmin && (
-                            <td className="px-4 py-3 whitespace-nowrap">
+                            <td className="px-2 py-2.5 whitespace-nowrap">
                               {isDeleted ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50">
                                   Inactive
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/50">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/50">
                                   Active
                                 </span>
                               )}
@@ -394,21 +427,30 @@ export function CustomersMainView({
 
                           {/* STAMP (Item 5 in Fig 3.3 - Admin only) */}
                           {isAdmin && (
-                            <td className="px-4 py-3 text-[11px] font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                            <td className="px-2 py-2.5 text-[10.5px] font-mono text-slate-500 dark:text-slate-400 max-w-[95px] truncate whitespace-nowrap" title={cust.stamp || undefined}>
                               {cust.stamp || '—'}
                             </td>
                           )}
 
                           {/* ACTIONS (Figure 9 & Figure 10) */}
-                          <td className="px-4 py-3 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center justify-end gap-1.5">
+                          <td className="px-2 py-2.5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1">
                               {!isDeleted ? (
                                 <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenCustomerPayments(cust.custNo)}
+                                    disabled={loadingDetailCustNo === cust.custNo}
+                                    className="px-2 py-1 text-[11px] rounded border border-emerald-200 dark:border-emerald-900/60 bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-colors shadow-2xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Receipt className="h-3 w-3" />
+                                    <span>{loadingDetailCustNo === cust.custNo ? 'Loading...' : 'Payments'}</span>
+                                  </button>
                                   {canEdit && (
                                     <button
                                       type="button"
                                       onClick={() => setEditingCustomer(cust)}
-                                      className="px-2.5 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-750 transition-colors shadow-2xs cursor-pointer"
+                                      className="px-2 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors shadow-2xs cursor-pointer"
                                     >
                                       Edit
                                     </button>
@@ -417,7 +459,7 @@ export function CustomersMainView({
                                     <button
                                       type="button"
                                       onClick={() => setDeletingCustomer(cust)}
-                                      className="px-2.5 py-1 text-xs rounded border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors shadow-2xs cursor-pointer"
+                                      className="px-2 py-1 text-[11px] rounded border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors shadow-2xs cursor-pointer"
                                     >
                                       Delete
                                     </button>
@@ -447,7 +489,7 @@ export function CustomersMainView({
             </div>
 
             {/* Pagination / Table Footer */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-850/50 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50 text-xs text-slate-500 dark:text-slate-400">
               <div className="flex items-center gap-2">
                 <span>Rows per page:</span>
                 <select
@@ -475,7 +517,7 @@ export function CustomersMainView({
                     type="button"
                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                     disabled={safePage <= 1}
-                    className="p-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 dark:hover:bg-slate-750"
+                    className="p-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 dark:hover:bg-slate-700"
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </button>
@@ -486,7 +528,7 @@ export function CustomersMainView({
                     type="button"
                     onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                     disabled={safePage >= totalPages}
-                    className="p-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 dark:hover:bg-slate-750"
+                    className="p-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 dark:hover:bg-slate-700"
                   >
                     <ChevronRight className="h-4 w-4" />
                   </button>
@@ -523,6 +565,18 @@ export function CustomersMainView({
         />
       )}
 
+      {/* Customer Payments & Balance Drawer */}
+      {selectedDetail && (
+        <CustomerDetailPanel
+          customerData={selectedDetail}
+          onClose={() => setSelectedDetail(null)}
+          userRole={userRole}
+          userRights={userRights}
+          onRefreshDetail={() => handleOpenCustomerPayments(String(selectedDetail.customer.custNo))}
+          isDrawer={true}
+        />
+      )}
+
       {/* Soft Delete Confirmation Modal */}
       {deletingCustomer && (
         <Modal
@@ -553,12 +607,22 @@ export function CustomersMainView({
               <p><span className="text-slate-500">Terms:</span> <span>{formatPayTermDisplay(deletingCustomer.payterm)}</span></p>
             </div>
 
+            {actionError && (
+              <div className="rounded-md bg-rose-50 dark:bg-rose-950/40 p-3 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-800 dark:text-rose-300 flex items-start gap-1.5">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{actionError}</span>
+              </div>
+            )}
+
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setDeletingCustomer(null)}
+                onClick={() => {
+                  setDeletingCustomer(null);
+                  setActionError(null);
+                }}
                 disabled={isSubmitting}
               >
                 Cancel
@@ -577,12 +641,12 @@ export function CustomersMainView({
         </Modal>
       )}
 
-      {/* Customer Audit Trail & Total Registered Audit Modal */}
+      {/* Customer Stats & Activity Modal */}
       {isAuditModalOpen && (
         <Modal
           isOpen={isAuditModalOpen}
           onClose={() => setIsAuditModalOpen(false)}
-          title="Total Registered Customers Audit"
+          title="Customer Summary & Activity"
           maxWidth="3xl"
         >
           <div className="space-y-4 font-sans text-xs">
@@ -590,10 +654,10 @@ export function CustomersMainView({
             <div className="p-4 rounded-lg bg-[#041a24] dark:bg-surface-2 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
               <div>
                 <div className="text-[11px] font-mono uppercase tracking-wider text-slate-300">
-                  Registered Commercial Accounts
+                  Registered Customers
                 </div>
                 <div className="text-2xl font-bold font-mono text-white mt-0.5">
-                  {metrics.totalCustomers} Commercial Clients
+                  {metrics.totalCustomers} Customers
                 </div>
                 <div className="text-[11px] text-slate-300 mt-1 flex items-center gap-2">
                   <span className="text-emerald-400 font-semibold">{metrics.activeCount} Active</span>
@@ -602,7 +666,7 @@ export function CustomersMainView({
                 </div>
               </div>
               <div className="text-left sm:text-right sm:border-l sm:border-white/10 sm:pl-4">
-                <div className="text-[11px] font-mono text-slate-300">Credit Terms Breakdown</div>
+                <div className="text-[11px] font-mono text-slate-300">Payment Terms</div>
                 <div className="text-xs font-mono text-white mt-1 space-y-0.5">
                   <div>Net 30: <span className="font-bold">{metrics.termCounts['30D'] || 0}</span></div>
                   <div>Net 45: <span className="font-bold">{metrics.termCounts['45D'] || 0}</span></div>
@@ -611,7 +675,7 @@ export function CustomersMainView({
               </div>
             </div>
 
-            {/* Audit View Mode Switcher */}
+            {/* View Mode Switcher */}
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
               <div className="flex items-center gap-2">
                 <button
@@ -624,7 +688,7 @@ export function CustomersMainView({
                   }`}
                 >
                   <FileText className="h-3.5 w-3.5 inline mr-1 text-slate-500" />
-                  Directory Roster ({initialCustomers.length})
+                  Customers ({initialCustomers.length})
                 </button>
                 <button
                   type="button"
@@ -636,12 +700,9 @@ export function CustomersMainView({
                   }`}
                 >
                   <History className="h-3.5 w-3.5 inline mr-1 text-slate-500" />
-                  System Audit Logs ({recentAudits.length})
+                  Recent Activity ({recentAudits.length})
                 </button>
               </div>
-              <span className="text-[10px] font-mono text-slate-400">
-                Next ID: {metrics.nextSuggestedCustNo}
-              </span>
             </div>
 
             {/* Tab 1: Directory Roster */}
@@ -688,19 +749,19 @@ export function CustomersMainView({
               </div>
             )}
 
-            {/* Tab 2: System Audit Logs */}
+            {/* Tab 2: Recent Activity */}
             {auditTab === 'logs' && (
               <div className="border border-slate-200 dark:border-slate-800 rounded-md p-3">
                 {recentAudits.length === 0 ? (
                   <div className="py-8 text-center text-xs text-slate-400">
                     <Clock className="h-6 w-6 mx-auto mb-1 text-slate-300 dark:text-slate-600" />
-                    No recent mutation log entries found in <code>audit_log</code> table.
+                    No recent customer changes recorded.
                   </div>
                 ) : (
                   <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
                     {recentAudits.map((a) => (
                       <div key={a.auditId} className="py-2.5 flex items-start justify-between gap-3">
-                        <div className="space-y-0.5">
+                        <div className="space-y-0.5 min-w-0">
                           <div className="flex items-center gap-2">
                             <span
                               className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
@@ -721,13 +782,13 @@ export function CustomersMainView({
                             <span className="text-slate-400 text-[11px]">by {a.actionBy}</span>
                           </div>
                           {a.newValues && (
-                            <p className="text-[10px] text-slate-500 font-mono truncate max-w-lg">
-                              {a.newValues}
+                            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate max-w-lg">
+                              {formatAuditSummary(a.newValues)}
                             </p>
                           )}
                         </div>
                         <span className="text-[11px] font-mono text-slate-400 shrink-0">
-                          {a.actionAt}
+                          {formatAuditTimestamp(a.actionAt) || a.actionAt}
                         </span>
                       </div>
                     ))}
@@ -743,7 +804,7 @@ export function CustomersMainView({
                 size="sm"
                 onClick={() => setIsAuditModalOpen(false)}
               >
-                Close Audit
+                Close
               </Button>
             </div>
           </div>
