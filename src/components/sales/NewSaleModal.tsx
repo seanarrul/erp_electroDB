@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { X, AlertCircle, Loader2 } from 'lucide-react';
 import { createSaleHeaderAction } from '@/app/actions/sales';
 import type { SalesLookupData } from '@/lib/data/sales';
+import { isReadOnly } from '@/lib/is-readonly';
 
 interface NewSaleModalProps {
   isOpen: boolean;
@@ -105,7 +106,7 @@ export function NewSaleModal({
               type="text"
               disabled
               value={nextSuggestedTransNo}
-              className="w-full rounded-md border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-850 px-3 py-1.5 text-xs text-slate-500 font-mono cursor-not-allowed"
+              className="w-full rounded-md border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-500 font-mono cursor-not-allowed"
             />
             <span className="text-[10px] text-slate-400">
               Auto-numbered sequence (referential rule: non-editable)
@@ -172,17 +173,17 @@ export function NewSaleModal({
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-3.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-750 transition-colors"
+              className="px-3.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-4 py-1.5 text-xs font-medium rounded-md bg-[#001A2B] hover:bg-[#00263E] text-white shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+              className="px-4 py-1.5 text-xs font-medium rounded-md bg-[#001A2B] hover:bg-[#00263E] text-white dark:bg-primary-bg dark:hover:bg-[#EFE2C4] dark:active:bg-[#E4D3AE] dark:text-primary-fg border border-transparent dark:border-[#E6D5B3] shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
             >
               {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>Save Sale</span>
+              <span>{isReadOnly() ? 'Save Sale (Read-Only)' : 'Save Sale'}</span>
             </button>
           </div>
         </form>
