@@ -22,6 +22,7 @@ import {
   updateUserRights,
   adminCreateUser,
   updateUserProfile,
+  getAssignableEmployees,
 } from '@/lib/auth-db';
 
 /**
@@ -66,15 +67,18 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Use
         let role: UserRole = 'User';
         let fullName = authEmail.split('@')[0] || 'User';
 
-        // Read role and name from public.app_users (Part B)
+        // Read role, name, and blocked state from public.app_users
         try {
           const { data: profile } = await supabase
             .from('app_users')
-            .select('role, full_name, username')
+            .select('role, full_name, username, is_blocked')
             .eq('id', authUserId)
             .single();
 
           if (profile) {
+            if (profile.is_blocked) {
+              return null;
+            }
             const r = String(profile.role).toLowerCase();
             role = r === 'superadmin' ? 'Superadmin' : r === 'admin' ? 'Admin' : 'User';
             fullName = profile.full_name || profile.username || fullName;
@@ -461,7 +465,12 @@ export async function toggleBlockUserAction(targetUserId: string): Promise<{ suc
       return { success: false, error: 'Access denied: Only administrators can block or unblock users.' };
     }
 
-    const res = await toggleBlockUser(targetUserId, currentUser.fullName || 'Admin');
+    const res = await toggleBlockUser(
+      targetUserId,
+      currentUser.fullName || currentUser.email || 'Admin',
+      currentUser.role,
+      currentUser.id
+    );
     revalidatePath('/users');
     return res;
   } catch (err: any) {
@@ -476,7 +485,13 @@ export async function updateUserRightsAction(targetUserId: string, rightCodes: s
       return { success: false, error: 'Access denied: Only administrators can update user rights.' };
     }
 
-    const res = await updateUserRights(targetUserId, rightCodes, currentUser.fullName || 'Admin');
+    const res = await updateUserRights(
+      targetUserId,
+      rightCodes,
+      currentUser.fullName || currentUser.email || 'Admin',
+      currentUser.role,
+      currentUser.id
+    );
     revalidatePath('/users');
     revalidatePath('/', 'layout');
     return res;
@@ -513,7 +528,10 @@ export async function createUserAction(data: {
       data.email,
       passwordHash,
       data.role,
-      currentUser.fullName || 'Admin'
+      currentUser.fullName || currentUser.email || 'Admin',
+      currentUser.role,
+      currentUser.id,
+      data.password
     );
 
     if (res.success) {
@@ -525,6 +543,23 @@ export async function createUserAction(data: {
   }
 }
 
+export async function getAssignableEmployeesAction(forUserId?: string): Promise<{
+  success: boolean;
+  employees?: { empno: string; label: string }[];
+  error?: string;
+}> {
+  try {
+    const currentUser = await getCurrentUser();
+    if (!currentUser || (currentUser.role !== 'Superadmin' && currentUser.role !== 'Admin' && currentUser.role !== 'admin')) {
+      return { success: false, error: 'Access denied: Only administrators can view employee links.' };
+    }
+    const employees = await getAssignableEmployees(forUserId);
+    return { success: true, employees };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to load assignable employees.' };
+  }
+}
+
 export async function updateUserProfileAction(data: {
   userId: string;
   firstName: string;
@@ -532,6 +567,7 @@ export async function updateUserProfileAction(data: {
   email: string;
   role?: UserRole;
   newPassword?: string;
+  empno?: string | null;
 }): Promise<{ success: boolean; error?: string }> {
   try {
     const currentUser = await getCurrentUser();
@@ -558,7 +594,10 @@ export async function updateUserProfileAction(data: {
       data.email,
       data.role,
       passwordHash,
-      currentUser.fullName || 'Admin'
+      currentUser.fullName || currentUser.email || 'Admin',
+      data.empno,
+      currentUser.role,
+      currentUser.id
     );
 
     if (res.success) {

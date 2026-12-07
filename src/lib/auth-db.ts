@@ -40,6 +40,11 @@ import bcrypt from 'bcryptjs';
 import type { UserRole, UserAccount } from '@/lib/types';
 import { CANONICAL_RIGHTS } from '@/lib/types';
 import { getHopeDb, type HopeDatabase } from '@/lib/hope-db';
+import { calculateRightsDiff, insertAuditLog } from '@/lib/audit';
+import { validateEmpnoLink } from '@/lib/empno-validation';
+import { validateUserManagementMutation } from '@/lib/user-safety';
+import { isAppUserBlocked } from '@/lib/blocked-user';
+import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 
 let tablesInitialized = false;
 
@@ -411,10 +416,15 @@ export async function emailExists(email: string): Promise<boolean> {
   try {
     await ensureAuthDb();
     const db = getHopeDb();
-    const inUsers = await db.get('SELECT 1 FROM USERS WHERE LOWER(email) = ?', [email.trim().toLowerCase()]);
+    const clean = email.trim().toLowerCase();
+    try {
+      const inAppUsers = await db.get('SELECT 1 FROM app_users WHERE LOWER(email) = ?', [clean]);
+      if (inAppUsers) return true;
+    } catch {}
+    const inUsers = await db.get('SELECT 1 FROM USERS WHERE LOWER(email) = ?', [clean]);
     if (inUsers) return true;
     try {
-      const inStaff = await db.get('SELECT 1 FROM staff_accounts WHERE LOWER(email) = ?', [email.trim().toLowerCase()]);
+      const inStaff = await db.get('SELECT 1 FROM staff_accounts WHERE LOWER(email) = ?', [clean]);
       return Boolean(inStaff);
     } catch {
       return false;
@@ -471,15 +481,18 @@ export async function getAllUsers(actingRole: UserRole = 'Admin'): Promise<UserA
   try {
     // Single Source of Truth: Query all authenticated accounts from public.app_users
     const appUsers = await db.query<any>(`
-      SELECT id, email, username, full_name, role, created_at
-      FROM app_users
+      SELECT 
+        au.id, au.email, au.username, au.full_name, au.role, au.empno, au.is_blocked, au.created_at,
+        e.lastname as emp_lastname, e.firstname as emp_firstname, e.is_deleted as emp_is_deleted
+      FROM app_users au
+      LEFT JOIN employee e ON e.empno = au.empno
       ORDER BY 
         CASE 
-          WHEN LOWER(role) = 'superadmin' THEN 1 
-          WHEN LOWER(role) = 'admin' THEN 2 
+          WHEN LOWER(au.role) = 'superadmin' THEN 1 
+          WHEN LOWER(au.role) = 'admin' THEN 2 
           ELSE 3 
         END,
-        email ASC
+        au.email ASC
     `);
 
     for (const au of appUsers) {
@@ -508,6 +521,18 @@ export async function getAllUsers(actingRole: UserRole = 'Admin'): Promise<UserA
         rights = rightsRows.map((row: any) => row.rightCode ?? row.rightcode);
       } catch {}
 
+      let employeeName: string | null = null;
+      if (au.empno) {
+        if (au.emp_lastname || au.emp_firstname) {
+          const rawName = `${au.emp_lastname || ''}, ${au.emp_firstname || ''}`.trim().replace(/^,\s*|,\s*$/g, '');
+          employeeName = au.emp_is_deleted ? `${rawName} (removed)` : rawName;
+        } else {
+          employeeName = au.empno;
+        }
+      }
+
+      const isBlocked = isAppUserBlocked(au);
+
       results.push({
         userId: au.id,
         firstName,
@@ -516,11 +541,13 @@ export async function getAllUsers(actingRole: UserRole = 'Admin'): Promise<UserA
         email,
         passwordHash: '',
         role,
-        isBlocked: false,
-        status: 'Active',
-        stamp: 'VERIFIED',
+        isBlocked,
+        status: isBlocked ? 'Inactive' : 'Active',
+        stamp: isBlocked ? 'BLOCKED' : 'VERIFIED',
         createdAt: au.created_at ? new Date(au.created_at).toISOString() : new Date().toISOString(),
         rights,
+        empno: au.empno || null,
+        employeeName,
       });
     }
   } catch (err: any) {
@@ -530,24 +557,73 @@ export async function getAllUsers(actingRole: UserRole = 'Admin'): Promise<UserA
   return results;
 }
 
-export async function toggleBlockUser(userId: string, updatedBy = 'Admin'): Promise<{ success: boolean; isBlocked?: boolean; error?: string }> {
+async function getActiveSuperadminCount(db: HopeDatabase): Promise<number> {
+  try {
+    const row = await db.get<{ cnt: number }>(
+      "SELECT COUNT(*) AS cnt FROM app_users WHERE LOWER(role) = 'superadmin'"
+    );
+    if (row && Number(row.cnt) >= 0) return Number(row.cnt);
+  } catch {}
+  try {
+    const row = await db.get<{ cnt: number }>(
+      "SELECT COUNT(*) AS cnt FROM USERS WHERE role = 'Superadmin'"
+    );
+    return Number(row?.cnt ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
+export async function toggleBlockUser(
+  userId: string,
+  updatedBy = 'Admin',
+  actorRole: string = 'Admin',
+  actorId: string = ''
+): Promise<{ success: boolean; isBlocked?: boolean; error?: string }> {
   await ensureAuthDb();
   const db = getHopeDb();
 
-  let role = 'User';
-  let isBlocked = 0;
+  let targetRole: UserRole = 'User';
 
-  const appUser = await db.get<any>('SELECT role FROM app_users WHERE id::text = ?', [userId]);
+  const appUser = await db.get<any>('SELECT role, is_blocked FROM app_users WHERE id::text = ?', [userId]);
   if (appUser) {
-    role = String(appUser.role).toLowerCase() === 'superadmin' ? 'Superadmin' : 'User';
+    const r = String(appUser.role).toLowerCase();
+    targetRole = r === 'superadmin' ? 'Superadmin' : r === 'admin' ? 'Admin' : 'User';
   } else {
     const user = await db.get<any>('SELECT isBlocked, role FROM USERS WHERE userId = ?', [userId]);
     if (!user) return { success: false, error: 'User not found' };
-    role = user.role;
-    isBlocked = user.isBlocked ?? user.isblocked ?? 0;
+    targetRole = user.role;
   }
 
-  if (role === 'Superadmin') return { success: false, error: 'Superadmin accounts cannot be blocked' };
+  const activeSuperadminCount = await getActiveSuperadminCount(db);
+  const check = validateUserManagementMutation({
+    actorId,
+    actorRole,
+    targetUserId: userId,
+    targetCurrentRole: targetRole,
+    action: 'block',
+    activeSuperadminCount,
+  });
+  if (!check.allowed) {
+    return { success: false, error: check.error || 'Action not permitted.' };
+  }
+
+  if (appUser) {
+    const currentlyBlocked = isAppUserBlocked(appUser);
+    const nextBlocked = !currentlyBlocked;
+    await db.withActor(updatedBy, async (tx) => {
+      await tx.run('UPDATE app_users SET is_blocked = ? WHERE id::text = ?', [nextBlocked, userId]);
+      try {
+        const stamp = getStampString(nextBlocked ? 'BLOCKED' : 'UNBLOCKED', updatedBy);
+        await tx.run('UPDATE USERS SET isBlocked = ?, stamp = ? WHERE userId = ?', [
+          nextBlocked ? 1 : 0,
+          stamp,
+          userId,
+        ]);
+      } catch {}
+    });
+    return { success: true, isBlocked: nextBlocked };
+  }
 
   try {
     const user = await db.get<any>('SELECT isBlocked FROM USERS WHERE userId = ?', [userId]);
@@ -560,17 +636,37 @@ export async function toggleBlockUser(userId: string, updatedBy = 'Admin'): Prom
     }
   } catch {}
 
-  return { success: true, isBlocked: false };
+  return { success: false, error: 'User not found' };
 }
 
-export async function updateUserRights(userId: string, rightCodes: string[], updatedBy = 'Admin'): Promise<{ success: boolean; error?: string }> {
+export async function updateUserRights(
+  userId: string,
+  rightCodes: string[],
+  updatedBy = 'Admin',
+  actorRole: string = 'Admin',
+  actorId: string = ''
+): Promise<{ success: boolean; error?: string }> {
   await ensureAuthDb();
   const db = getHopeDb();
 
-  let role = 'User';
-  const appUser = await db.get<any>('SELECT role FROM app_users WHERE id::text = ?', [userId]);
+  let role: UserRole = 'User';
+  const appUser = await db.get<any>('SELECT role, email, full_name, username FROM app_users WHERE id::text = ?', [userId]);
   if (appUser) {
-    role = String(appUser.role).toLowerCase() === 'superadmin' ? 'Superadmin' : 'User';
+    const r = String(appUser.role).toLowerCase();
+    role = r === 'superadmin' ? 'Superadmin' : r === 'admin' ? 'Admin' : 'User';
+    // Ensure USERS record exists to satisfy foreign key constraint on USERRIGHTS in Postgres
+    try {
+      const fullName = appUser.full_name || appUser.username || appUser.email?.split('@')[0] || 'User';
+      const parts = fullName.trim().split(' ');
+      const firstName = parts[0] || 'User';
+      const lastName = parts.slice(1).join(' ') || 'User';
+      await db.run(
+        `INSERT INTO USERS (userId, firstName, lastName, email, passwordHash, role, stamp)
+         VALUES (?, ?, ?, ?, 'AUTH_SYNCED', ?, 'SYNCED')
+         ON CONFLICT (userId) DO NOTHING`,
+        [userId, firstName, lastName, appUser.email || `${userId}@hope.local`, role]
+      );
+    } catch {}
   } else {
     const user = await db.get<any>('SELECT role FROM USERS WHERE userId = ?', [userId]);
     if (user) role = user.role;
@@ -578,13 +674,44 @@ export async function updateUserRights(userId: string, rightCodes: string[], upd
 
   if (role === 'Superadmin') return { success: false, error: 'Superadmin rights cannot be modified.' };
 
+  const check = validateUserManagementMutation({
+    actorId,
+    actorRole,
+    targetUserId: userId,
+    targetCurrentRole: role,
+    action: 'rights',
+    activeSuperadminCount: 1,
+  });
+  if (!check.allowed) {
+    return { success: false, error: check.error || 'Action not permitted.' };
+  }
+
+  // Fetch current rights to calculate diff
+  const oldRights = await getUserRights(userId);
+  const diff = calculateRightsDiff(oldRights, rightCodes);
+
+  // If no change occurred, do not rewrite or insert audit row (Stage 2 Verification 2)
+  if (!diff.hasChanged) {
+    return { success: true };
+  }
+
   // Clear existing rights
   await db.run('DELETE FROM USERRIGHTS WHERE userId = ?', [userId]);
 
   // Insert updated rights
-  for (const code of rightCodes) {
+  for (const code of diff.newSorted) {
     await db.run('INSERT INTO USERRIGHTS (userId, rightCode) VALUES (?, ?)', [userId, code]);
   }
+
+  // Record audit row (Stage 2 Verification 1)
+  await insertAuditLog({
+    tableName: 'app_users',
+    action: 'EDIT',
+    recordKey: userId,
+    oldValues: { rights: diff.oldSorted },
+    newValues: { rights: diff.newSorted },
+    actionBy: updatedBy,
+  });
 
   return { success: true };
 }
@@ -602,14 +729,104 @@ export async function adminCreateUser(
   email: string,
   passwordHash: string,
   role: 'Admin' | 'User',
-  updatedBy = 'Admin'
+  updatedBy = 'Admin',
+  actorRole: string = 'Admin',
+  actorId: string = '',
+  rawPassword?: string
 ): Promise<{ success: boolean; userId?: string; error?: string }> {
   await ensureAuthDb();
   const db = getHopeDb();
   const cleanEmail = email.trim().toLowerCase();
+  const fullName = `${firstName.trim()} ${lastName.trim()}`.trim();
+
+  const check = validateUserManagementMutation({
+    actorId,
+    actorRole,
+    targetUserId: 'new-user',
+    targetCurrentRole: role,
+    nextRole: role,
+    action: 'create',
+    activeSuperadminCount: 1,
+  });
+  if (!check.allowed) {
+    return { success: false, error: check.error || 'Action not permitted.' };
+  }
 
   if (await emailExists(cleanEmail)) {
     return { success: false, error: 'An account with this email address already exists.' };
+  }
+
+  const defaultUserRights = [
+    'add_customer', 'edit_customer',
+    'add_product', 'edit_product',
+    'view_sale_details', 'edit_sale_detail',
+    'report_top_customers', 'report_product_master', 'report_top_products',
+  ];
+
+  // Primary path: Provision real Supabase Auth + app_users account when PostgreSQL is configured
+  if (db.isPostgres) {
+    const adminClient = createSupabaseAdminClient();
+    if (!adminClient || !rawPassword) {
+      return {
+        success: false,
+        error: 'Server configuration missing SUPABASE_SERVICE_ROLE_KEY for creating new Supabase user accounts.',
+      };
+    }
+
+    const { data: createdAuth, error: authErr } = await adminClient.auth.admin.createUser({
+      email: cleanEmail,
+      password: rawPassword,
+      email_confirm: true,
+      user_metadata: { full_name: fullName },
+    });
+
+    if (authErr || !createdAuth?.user?.id) {
+      return { success: false, error: authErr?.message || 'Failed to provision Supabase user.' };
+    }
+
+    const newUserId = createdAuth.user.id;
+    const appRole = role === 'Admin' ? 'admin' : 'user';
+    const stamp = getStampString('CREATED', updatedBy);
+
+    try {
+      await db.withActor(updatedBy, async (tx) => {
+        const existingAppRow = await tx.get('SELECT id FROM app_users WHERE id::text = ?', [newUserId]);
+        if (existingAppRow) {
+          await tx.run(
+            'UPDATE app_users SET full_name = ?, role = ?, is_blocked = false WHERE id::text = ?',
+            [fullName, appRole, newUserId]
+          );
+        } else {
+          await tx.run(
+            'INSERT INTO app_users (id, email, full_name, role, is_blocked) VALUES (?::uuid, ?, ?, ?, false)',
+            [newUserId, cleanEmail, fullName, appRole]
+          );
+        }
+
+        await tx.run(
+          `INSERT INTO USERS (userId, firstName, lastName, email, passwordHash, role, isBlocked, status, stamp)
+           VALUES (?, ?, ?, ?, ?, ?, 0, 'Active', ?)
+           ON CONFLICT (userId) DO NOTHING`,
+          [newUserId, firstName.trim(), lastName.trim(), cleanEmail, passwordHash, role, stamp]
+        );
+
+        if (role === 'User') {
+          for (const rc of defaultUserRights) {
+            await tx.run(
+              'INSERT INTO USERRIGHTS (userId, rightCode) VALUES (?, ?) ON CONFLICT DO NOTHING',
+              [newUserId, rc]
+            );
+          }
+        }
+      });
+
+      return { success: true, userId: newUserId };
+    } catch (err: any) {
+      try {
+        await adminClient.auth.admin.deleteUser(newUserId);
+      } catch {}
+      return { success: false, error: err?.message || 'Failed to finalize user profile in database.' };
+    }
   }
 
   const userId = `usr-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
@@ -621,14 +838,7 @@ export async function adminCreateUser(
       VALUES (?, ?, ?, ?, ?, ?, 0, 'Active', ?)
     `, [userId, firstName.trim(), lastName.trim(), cleanEmail, passwordHash, role, stamp]);
 
-    // If role is User, grant canonical baseline user rights
     if (role === 'User') {
-      const defaultUserRights = [
-        'add_customer', 'edit_customer',
-        'add_product', 'edit_product',
-        'view_sale_details', 'edit_sale_detail',
-        'report_top_customers', 'report_product_master', 'report_top_products',
-      ];
       for (const rc of defaultUserRights) {
         await db.run('INSERT OR IGNORE INTO USERRIGHTS (userId, rightCode) VALUES (?, ?)', [userId, rc]);
       }
@@ -640,6 +850,25 @@ export async function adminCreateUser(
   }
 }
 
+export async function getAssignableEmployees(forUserId?: string): Promise<{ empno: string; label: string }[]> {
+  await ensureAuthDb();
+  const db = getHopeDb();
+  const rows = await db.query<any>(`
+    SELECT e.empno, e.lastname, e.firstname, au.id as linked_user_id
+    FROM employee e
+    LEFT JOIN app_users au ON au.empno = e.empno
+    WHERE e.is_deleted = false
+    ORDER BY e.lastname ASC, e.firstname ASC
+  `);
+
+  return rows
+    .filter((r: any) => !r.linked_user_id || (forUserId && String(r.linked_user_id) === String(forUserId)))
+    .map((r: any) => ({
+      empno: r.empno,
+      label: `${r.empno}: ${r.lastname || ''}, ${r.firstname || ''}`,
+    }));
+}
+
 export async function updateUserProfile(
   userId: string,
   firstName: string,
@@ -647,25 +876,69 @@ export async function updateUserProfile(
   email: string,
   role?: UserRole,
   passwordHash?: string,
-  updatedBy = 'Admin'
+  updatedBy = 'Admin',
+  empno?: string | null,
+  actorRole: string = 'Admin',
+  actorId: string = ''
 ): Promise<{ success: boolean; error?: string }> {
   await ensureAuthDb();
   const db = getHopeDb();
   const cleanEmail = email.trim().toLowerCase();
 
-  let isSuper = false;
+  let targetCurrentRole: UserRole = 'User';
 
   const appUser = await db.get<any>('SELECT id, role, email FROM app_users WHERE id::text = ? OR LOWER(email) = ?', [userId, cleanEmail]);
   if (appUser) {
-    isSuper = String(appUser.role).toLowerCase() === 'superadmin';
+    const r = String(appUser.role).toLowerCase();
+    targetCurrentRole = r === 'superadmin' ? 'Superadmin' : r === 'admin' ? 'Admin' : 'User';
   } else {
     const user = await db.get<any>('SELECT userId, role, email FROM USERS WHERE userId = ?', [userId]);
     if (!user) return { success: false, error: 'User not found' };
-    isSuper = user.role === 'Superadmin';
+    targetCurrentRole = user.role;
   }
 
-  if (isSuper && updatedBy !== 'Superadmin') {
-    return { success: false, error: 'Administrators cannot modify Superadmin accounts.' };
+  const activeSuperadminCount = await getActiveSuperadminCount(db);
+  const check = validateUserManagementMutation({
+    actorId,
+    actorRole,
+    targetUserId: userId,
+    targetCurrentRole,
+    nextRole: role,
+    action: 'edit',
+    activeSuperadminCount,
+  });
+  if (!check.allowed) {
+    return { success: false, error: check.error || 'Action not permitted.' };
+  }
+
+  // Validate empno if provided
+  let validatedEmpno: string | null = null;
+  if (empno !== undefined) {
+    if (empno === null || empno === '' || empno === 'none' || empno === 'None') {
+      validatedEmpno = null;
+    } else {
+      const cleanEmpno = String(empno).trim();
+      const emp = await db.get<any>(
+        'SELECT empno, is_deleted FROM employee WHERE empno = ?',
+        [cleanEmpno]
+      );
+      const existingLink = await db.get<any>(
+        'SELECT id, email FROM app_users WHERE empno = ? AND id::text != ? AND LOWER(email) != ?',
+        [cleanEmpno, userId, cleanEmail]
+      );
+
+      const check = validateEmpnoLink(cleanEmpno, {
+        employeeExists: Boolean(emp),
+        isDeleted: Boolean(emp?.is_deleted),
+        alreadyLinkedToUserId: existingLink?.id ? String(existingLink.id) : null,
+        currentUserId: userId,
+      });
+
+      if (!check.valid) {
+        return { success: false, error: check.error || 'Invalid employee link.' };
+      }
+      validatedEmpno = check.normalizedEmpno;
+    }
   }
 
   const stamp = getStampString('EDITED', updatedBy);
@@ -674,17 +947,33 @@ export async function updateUserProfile(
 
   try {
     if (appUser) {
-      if (appRole) {
-        await db.run(
-          `UPDATE app_users SET full_name = ?, role = ? WHERE id::text = ? OR LOWER(email) = ?`,
-          [fullName, appRole, userId, cleanEmail]
-        );
-      } else {
-        await db.run(
-          `UPDATE app_users SET full_name = ? WHERE id::text = ? OR LOWER(email) = ?`,
-          [fullName, userId, cleanEmail]
-        );
-      }
+      await db.withActor(updatedBy, async (tx) => {
+        if (empno !== undefined) {
+          if (appRole) {
+            await tx.run(
+              `UPDATE app_users SET full_name = ?, role = ?, empno = ? WHERE id::text = ? OR LOWER(email) = ?`,
+              [fullName, appRole, validatedEmpno, userId, cleanEmail]
+            );
+          } else {
+            await tx.run(
+              `UPDATE app_users SET full_name = ?, empno = ? WHERE id::text = ? OR LOWER(email) = ?`,
+              [fullName, validatedEmpno, userId, cleanEmail]
+            );
+          }
+        } else {
+          if (appRole) {
+            await tx.run(
+              `UPDATE app_users SET full_name = ?, role = ? WHERE id::text = ? OR LOWER(email) = ?`,
+              [fullName, appRole, userId, cleanEmail]
+            );
+          } else {
+            await tx.run(
+              `UPDATE app_users SET full_name = ? WHERE id::text = ? OR LOWER(email) = ?`,
+              [fullName, userId, cleanEmail]
+            );
+          }
+        }
+      });
     }
 
     try {
@@ -731,7 +1020,7 @@ export async function findAccountById(userId: string): Promise<UserAccount | und
 
     // Fallback: Query app_users for Supabase Auth accounts
     const au = await db.get<any>(`
-      SELECT id, email, username, full_name, role, created_at
+      SELECT id, email, username, full_name, role, is_blocked, created_at
       FROM app_users
       WHERE id::text = ?
     `, [userId]);
@@ -744,6 +1033,7 @@ export async function findAccountById(userId: string): Promise<UserAccount | und
       const lastName = parts.slice(1).join(' ') || '';
       const r = String(au.role ?? 'user').toLowerCase();
       const role: UserRole = r === 'superadmin' ? 'Superadmin' : r === 'admin' ? 'Admin' : 'User';
+      const blocked = isAppUserBlocked(au);
 
       let rights: string[] = [];
       try {
@@ -759,9 +1049,9 @@ export async function findAccountById(userId: string): Promise<UserAccount | und
         email,
         passwordHash: '',
         role,
-        isBlocked: false,
-        status: 'Active',
-        stamp: 'VERIFIED',
+        isBlocked: blocked,
+        status: blocked ? 'Inactive' : 'Active',
+        stamp: blocked ? 'BLOCKED' : 'VERIFIED',
         createdAt: au.created_at ? new Date(au.created_at).toISOString() : new Date().toISOString(),
         rights,
       };
