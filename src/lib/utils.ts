@@ -20,9 +20,6 @@ export function formatUSD(value: number | null | undefined): string {
   }).format(value);
 }
 
-/** @deprecated Temporary bridge alias removed once all UI modules switch to formatUSD. */
-export const formatPHP = formatUSD;
-
 
 /**
  * Normalize a DB date (JS Date object, ISO timestamp, YYYY-MM-DD, or Date.toString())
