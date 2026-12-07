@@ -1,4 +1,6 @@
-import { getHopeDb, type DatabaseSync } from '@/lib/hope-db';
+import { getHopeDb, type HopeDatabase } from '@/lib/hope-db';
+import { computeSaleBalance, suggestNextOrNo } from '@/lib/payment-balance';
+import { normalizeDbDate } from '@/lib/utils';
 
 // ========================================================================
 // TYPES & CONTRACTS (Section 3.6 Sales: Master-Detail)
@@ -117,6 +119,24 @@ export interface SaleDetailData {
   sale: SalesSummaryItem;
   items: SaleLineItem[];
   payments: SaleReceiptItem[];
+  paidAmount?: number;
+  remainingBalance?: number;
+  nextSuggestedOrNo?: string;
+}
+
+export interface OfficialReceiptDetail {
+  orNo: string;
+  payDate: string;
+  amount: number;
+  transNo: string;
+  salesDate: string;
+  custNo: string;
+  custName: string;
+  custAddress: string;
+  payTerms: string;
+  saleTotal: number;
+  totalPaidOnSale: number;
+  remainingBalance: number;
 }
 
 export interface SalesSummaryMetrics extends SalesMetrics {
@@ -154,7 +174,7 @@ export interface SaleLookupData {
   }>;
 }
 
-function getSqliteDb(): DatabaseSync {
+function getSqliteDb(): HopeDatabase {
   return getHopeDb();
 }
 
@@ -165,7 +185,7 @@ export async function getSalesPageData(): Promise<SalesPageData> {
   const db = getSqliteDb();
 
   // 1. Fetch Sales Headers with dynamically derived Total from active line items
-  const salesRows = db.prepare(`
+  const salesRows = await db.query(`
     SELECT 
       s.transNo,
       s.salesDate,
@@ -199,7 +219,7 @@ export async function getSalesPageData(): Promise<SalesPageData> {
     LEFT JOIN CUSTOMER c ON c.custNo = s.custNo
     LEFT JOIN EMPLOYEE e ON e.empNo = s.empNo
     ORDER BY s.transNo DESC
-  `).all() as any[];
+  `);
 
   const sales: SaleItem[] = salesRows.map((r) => {
     const isDeleted = Boolean(r.is_deleted === 1 || r.is_deleted === true || r.is_deleted === '1');
@@ -208,7 +228,7 @@ export async function getSalesPageData(): Promise<SalesPageData> {
 
     return {
       transNo: String(r.transNo),
-      salesDate: String(r.salesDate || ''),
+      salesDate: normalizeDbDate(r.salesDate),
       custNo: String(r.custNo || ''),
       custName: String(r.custName || ''),
       empNo: String(r.empNo || ''),
@@ -222,7 +242,7 @@ export async function getSalesPageData(): Promise<SalesPageData> {
   });
 
   // 2. Fetch Detail Lines
-  const lineRows = db.prepare(`
+  const lineRows = await db.query(`
     SELECT 
       sd.transNo,
       sd.prodCode,
@@ -243,7 +263,7 @@ export async function getSalesPageData(): Promise<SalesPageData> {
     JOIN SALES s ON s.transNo = sd.transNo
     LEFT JOIN PRODUCT p ON p.prodCode = sd.prodCode
     ORDER BY sd.transNo DESC, sd.prodCode ASC
-  `).all() as any[];
+  `);
 
   const lines: SaleDetailLineItem[] = lineRows.map((r) => {
     const isDeleted = Boolean(r.is_deleted === 1 || r.is_deleted === true || r.is_deleted === '1');
@@ -283,21 +303,21 @@ export async function getSalesPageData(): Promise<SalesPageData> {
   const nextSuggestedTransNo = `TR${String(nextTransNum).padStart(6, '0')}`;
 
   // 4. Fetch Lookups for Customer, Employee, Product
-  const custLookups = db.prepare(`
+  const custLookups = await db.query(`
     SELECT custNo, custName
     FROM CUSTOMER
     WHERE is_deleted = 0
     ORDER BY custName ASC
-  `).all() as any[];
+  `);
 
-  const empLookups = db.prepare(`
+  const empLookups = await db.query(`
     SELECT empNo, (firstName || ' ' || lastName) AS fullName
     FROM EMPLOYEE
     WHERE is_deleted = 0 AND sepDate IS NULL
     ORDER BY firstName ASC, lastName ASC
-  `).all() as any[];
+  `);
 
-  const prodLookups = db.prepare(`
+  const prodLookups = await db.query(`
     SELECT 
       p.prodCode,
       p.description,
@@ -314,7 +334,7 @@ export async function getSalesPageData(): Promise<SalesPageData> {
     FROM PRODUCT p
     WHERE p.is_deleted = 0
     ORDER BY p.prodCode ASC
-  `).all() as any[];
+  `);
 
   const lookups: SalesLookupData = {
     customers: custLookups.map((c) => ({
@@ -336,13 +356,13 @@ export async function getSalesPageData(): Promise<SalesPageData> {
   // 5. Query Recent Audits
   let recentAudits: SalesAuditItem[] = [];
   try {
-    const auditRows = db.prepare(`
+    const auditRows = await db.query(`
       SELECT audit_id, table_name, action, record_key, old_values, new_values, action_by, action_at
       FROM audit_log
       WHERE table_name IN ('SALES', 'SALESDETAIL')
       ORDER BY audit_id DESC
       LIMIT 30
-    `).all() as any[];
+    `);
 
     recentAudits = auditRows.map((a) => ({
       auditId: Number(a.audit_id),
@@ -398,14 +418,14 @@ export async function getSaleDetailData(transNo: string | number): Promise<SaleD
   const db = getSqliteDb();
   const cleanTrans = String(transNo).trim();
 
-  const saleRow = db.prepare(`
+  const saleRow = await db.get<any>(`
     SELECT 
       s.transNo,
       s.salesDate,
       s.custNo,
       c.custName,
       c.address AS custAddress,
-      c.payTerms,
+      c.payterm AS payTerms,
       s.empNo,
       (e.firstName || ' ' || e.lastName) AS repName,
       jh.deptCode,
@@ -421,11 +441,11 @@ export async function getSaleDetailData(transNo: string | number): Promise<SaleD
     )
     LEFT JOIN DEPARTMENT d ON d.deptCode = jh.deptCode
     WHERE s.transNo = ?
-  `).get(cleanTrans) as any;
+  `, [cleanTrans]);
 
   if (!saleRow) return null;
 
-  const lineRows = db.prepare(`
+  const lineRows = await db.query(`
     SELECT 
       sd.transNo,
       s.salesDate,
@@ -459,14 +479,14 @@ export async function getSaleDetailData(transNo: string | number): Promise<SaleD
     LEFT JOIN PRODUCT p ON p.prodCode = sd.prodCode
     WHERE sd.transNo = ? AND sd.is_deleted = 0
     ORDER BY sd.prodCode ASC
-  `).all(cleanTrans) as any[];
+  `, [cleanTrans]);
 
   const items: SaleLineItem[] = lineRows.map((r) => {
     const qty = Number(r.quantity || 0);
     const unitPrice = Number(r.unitPrice || 0);
     return {
       transNo: String(r.transNo),
-      salesDate: String(r.salesDate || ''),
+      salesDate: normalizeDbDate(r.salesDate),
       custNo: String(r.custNo || ''),
       custName: String(r.custName || ''),
       prodCode: String(r.prodCode || ''),
@@ -474,20 +494,43 @@ export async function getSaleDetailData(transNo: string | number): Promise<SaleD
       unit: String(r.unit || 'pc'),
       quantity: qty,
       unitPrice,
-      priceEffDate: String(r.priceEffDate || ''),
+      priceEffDate: normalizeDbDate(r.priceEffDate),
       lineAmount: qty * unitPrice,
     };
   });
 
   const totalAmount = items.reduce((sum, item) => sum + item.lineAmount, 0);
+  const saleIsDeleted = Boolean(saleRow.is_deleted === 1 || saleRow.is_deleted === true);
+
+  const [paymentRows, orRows] = await Promise.all([
+    db.query<any>(
+      `
+      SELECT ORNo, payDate, amount, transNo
+      FROM PAYMENT
+      WHERE transNo = ? AND is_deleted = 0
+      ORDER BY payDate DESC, ORNo DESC
+      `,
+      [String(saleRow.transNo)]
+    ),
+    db.query<any>('SELECT ORNo FROM PAYMENT ORDER BY ORNo DESC LIMIT 50'),
+  ]);
+
+  const payments: SaleReceiptItem[] = paymentRows.map((p: any) => ({
+    orNo: String(p.ORNo ?? p.orno ?? ''),
+    payDate: normalizeDbDate(p.payDate ?? p.paydate),
+    amount: Number(p.amount || 0),
+    transNo: String(p.transNo ?? p.transno ?? ''),
+  }));
+
+  const balance = computeSaleBalance(saleIsDeleted ? 0 : totalAmount, payments);
 
   const sale: SalesSummaryItem = {
     transNo: String(saleRow.transNo),
-    salesDate: String(saleRow.salesDate || ''),
+    salesDate: normalizeDbDate(saleRow.salesDate),
     custNo: String(saleRow.custNo || ''),
     custName: String(saleRow.custName || ''),
     custAddress: String(saleRow.custAddress || ''),
-    payTerms: String(saleRow.payTerms || ''),
+    payTerms: String(saleRow.payTerms ?? saleRow.payterms ?? ''),
     empNo: String(saleRow.empNo || ''),
     repName: String(saleRow.repName || ''),
     empName: String(saleRow.repName || ''),
@@ -495,15 +538,64 @@ export async function getSaleDetailData(transNo: string | number): Promise<SaleD
     deptName: String(saleRow.deptName || ''),
     itemCount: items.length,
     lineCount: items.length,
-    totalAmount: saleRow.is_deleted ? 0 : totalAmount,
-    isDeleted: Boolean(saleRow.is_deleted),
-    status: saleRow.is_deleted ? 'Inactive' : 'Active',
+    totalAmount: saleIsDeleted ? 0 : totalAmount,
+    isDeleted: saleIsDeleted,
+    status: saleIsDeleted ? 'Inactive' : 'Active',
     stamp: saleRow.stamp ? String(saleRow.stamp) : null,
   };
 
   return {
     sale,
     items,
-    payments: [],
+    payments,
+    paidAmount: balance.totalPaid,
+    remainingBalance: balance.remainingBalance,
+    nextSuggestedOrNo: suggestNextOrNo(orRows.map((r: any) => String(r.ORNo ?? r.orno ?? ''))),
+  };
+}
+
+export async function getReceiptDetail(orNo: string): Promise<OfficialReceiptDetail | null> {
+  const cleanOr = String(orNo || '').trim().toUpperCase();
+  if (!cleanOr) return null;
+
+  const db = getSqliteDb();
+  const row = await db.get<any>(
+    `
+    SELECT 
+      p.ORNo,
+      p.payDate,
+      p.amount,
+      p.transNo,
+      s.salesDate,
+      s.custNo,
+      c.custName,
+      c.address AS custAddress,
+      c.payterm AS payTerms
+    FROM PAYMENT p
+    LEFT JOIN SALES s ON s.transNo = p.transNo
+    LEFT JOIN CUSTOMER c ON c.custNo = s.custNo
+    WHERE UPPER(p.ORNo) = ? AND p.is_deleted = 0
+    `,
+    [cleanOr]
+  );
+
+  if (!row) return null;
+
+  const transNo = String(row.transNo ?? row.transno ?? '');
+  const saleData = transNo ? await getSaleDetailData(transNo) : null;
+
+  return {
+    orNo: String(row.ORNo ?? row.orno ?? cleanOr),
+    payDate: normalizeDbDate(row.payDate ?? row.paydate),
+    amount: Number(row.amount || 0),
+    transNo,
+    salesDate: normalizeDbDate(row.salesDate ?? row.salesdate),
+    custNo: String(row.custNo ?? row.custno ?? ''),
+    custName: String(row.custName ?? row.custname ?? ''),
+    custAddress: String(row.custAddress ?? row.custaddress ?? ''),
+    payTerms: String(row.payTerms ?? row.payterms ?? 'COD'),
+    saleTotal: saleData?.sale.totalAmount ?? 0,
+    totalPaidOnSale: saleData?.paidAmount ?? Number(row.amount || 0),
+    remainingBalance: saleData?.remainingBalance ?? 0,
   };
 }

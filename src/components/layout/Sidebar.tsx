@@ -38,10 +38,9 @@ export function Sidebar({
 
   // Single Source of Truth permission checker via canAccess()
   const isItemVisible = (href: string): boolean => {
-    if (href === '/' || href === '/data-model') return true;
+    if (href === '/') return true;
     if (href === '/sales') return canAccess(userRole, 'sales', userRights);
     if (href === '/customers') return canAccess(userRole, 'customer', userRights);
-    if (href === '/payments') return canAccess(userRole, 'payments', userRights);
     if (href === '/products') return canAccess(userRole, 'products', userRights);
     if (href === '/employees') return canAccess(userRole, 'human-resources', userRights);
     if (href === '/reports') return canAccess(userRole, 'reports', userRights);
@@ -54,7 +53,6 @@ export function Sidebar({
       section: 'OVERVIEW',
       items: [
         { href: '/', label: 'Home' },
-        { href: '/data-model', label: 'Data Model' },
       ],
     },
     {
@@ -62,7 +60,6 @@ export function Sidebar({
       items: [
         { href: '/sales', label: 'Sales' },
         { href: '/customers', label: 'Customer' },
-        { href: '/payments', label: 'Payments' },
       ],
     },
     {
