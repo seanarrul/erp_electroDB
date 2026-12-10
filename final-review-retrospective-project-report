@@ -1,0 +1,61 @@
+# Final Review, Retrospective and Project Report
+
+## Project Overview
+
+The HOPE ERP project was developed across four sprints covering Authentication, Customer Management, Product Management, Human Resources, Sales, Payments, Reports, and Audit Logging.
+
+---
+
+# Deliverables Completed
+
+- User Authentication
+- User Management
+- Rights Management
+- Customer Management
+- Product Management
+- Price History
+- Human Resources
+- Sales Processing
+- Payments
+- Reports
+- Audit Logs
+
+---
+
+# Project Achievements
+
+- Sprint goals completed.
+- Team collaboration improved throughout development.
+- GitHub workflow maintained successfully.
+- ERP modules delivered incrementally.
+
+---
+
+# Lessons Learned
+
+- Early planning improves execution.
+- Continuous testing reduces risk.
+- Documentation should be maintained throughout development.
+- Communication helps resolve blockers quickly.
+
+---
+
+# Team Retrospective
+
+## What Went Well
+
+- Effective sprint planning.
+- Consistent collaboration.
+- Successful task tracking.
+
+## Areas for Improvement
+
+- Earlier testing activities.
+- More consistent documentation updates.
+- Improved workload balancing.
+
+---
+
+# Conclusion
+
+The project successfully delivered the planned ERP functionality through iterative development and Scrum practices. The team gained experience in software development, collaboration, project planning, testing, and version control.
