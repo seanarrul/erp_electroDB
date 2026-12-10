@@ -1,0 +1,68 @@
+# Sprint 4 Planning Notes and Board
+
+## Sprint Goal
+
+Complete Sales, Payments, Reports, Audit Log, and project finalization activities.
+
+---
+
+# Sprint Scope
+
+## Sales
+
+- Sales List
+- New Sale
+- Sale Details
+- Sales History
+
+## Payments
+
+- Record Payment
+- Customer Balance View
+
+## Reports
+
+- Product Master List
+- Active Employees
+- All Employees
+- Employee Job History
+- Top Customers
+- Top Products
+- Top Sales
+
+## Administration
+
+- Audit Log Viewer
+- Final Data Validation
+
+---
+
+# Sprint Backlog
+
+| ID | Feature |
+|----|---------|
+| S4-DEV-01 | Sales List |
+| S4-DEV-02 | Sale Details |
+| S4-DEV-03 | Record Payment |
+| S4-DEV-04 | Reports Part 1 |
+| S4-DEV-05 | Reports Part 2 |
+| S4-DEV-06 | Balance View |
+| S4-DEV-07 | Soft Delete & Restore |
+| S4-DEV-08 | Audit Log Viewer |
+
+---
+
+# Risks
+
+- Report complexity
+- Integration issues
+- Final testing delays
+
+---
+
+# Definition of Done
+
+- Acceptance criteria passed
+- Tests completed
+- Documentation completed
+- Pull Request merged
