@@ -1,0 +1,49 @@
+# Sprint 3 Review and Retrospective Report
+
+## Sprint Goal
+
+Complete Human Resources functionality.
+
+---
+
+# Sprint Review
+
+## Delivered Features
+
+- Department Management
+- Job Management
+- Employee Management
+- Job History Tracking
+- Employee Profiles
+
+---
+
+# What Went Well
+
+- Effective sprint planning
+- Improved collaboration
+- Consistent GitHub workflow
+
+---
+
+# Improvement Areas
+
+- Increase testing frequency
+- Improve workload balancing
+- Earlier identification of risks
+
+---
+
+# Action Items
+
+| Action | Owner |
+|----------|---------|
+| Improve testing coverage | Tester |
+| Monitor Sprint 4 risks | Scrum Master |
+| Complete outstanding validations | DB Admin |
+
+---
+
+# Retrospective Summary
+
+Sprint 3 successfully expanded the system through Human Resources functionality while improving team coordination and issue tracking.
