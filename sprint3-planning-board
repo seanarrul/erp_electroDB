@@ -1,0 +1,71 @@
+# Sprint 3 Planning Notes and Board
+
+## Sprint Goal
+
+Deliver Human Resources functionality including Departments, Jobs, Employees, and Job History Management.
+
+---
+
+# Sprint Scope
+
+## Department Management
+
+- Department List
+- Add Department
+- Edit Department
+- Delete Department
+
+## Job Management
+
+- Job List
+- Add Job
+- Edit Job
+- Delete Job
+
+## Employee Management
+
+- Employee List
+- Search and Filter
+- Add Employee
+- Edit Employee
+- Soft Delete Employee
+
+## Job History
+
+- Promotions
+- Transfers
+- Salary History
+- Effective Date Tracking
+
+---
+
+# Sprint Backlog
+
+| ID | Task |
+|----|------|
+| S3-DEV-01 | Department CRUD |
+| S3-DEV-02 | Job CRUD |
+| S3-DEV-03 | Employee List |
+| S3-DEV-04 | Employee Create/Edit |
+| S3-DEV-05 | Employee Delete/Restore |
+| S3-DEV-06 | Job History |
+| S3-DEV-07 | Employee Profile |
+| S3-DEV-08 | Permission Restrictions |
+
+---
+
+# Risks
+
+- Data validation complexity.
+- Historical records integrity.
+- Salary visibility permissions.
+
+---
+
+# Definition of Done
+
+- Acceptance criteria passed
+- Tested
+- Documented
+- Pull Request approved
+- Pull Request merged
