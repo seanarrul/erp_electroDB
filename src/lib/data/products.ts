@@ -1,71 +1,56 @@
-import { DatabaseSync } from 'node:sqlite';
-import path from 'node:path';
 import { createClient } from '@/lib/supabase/server';
-import { getProductFamily } from '@/lib/products';
+import { getHopeDb, type HopeDatabase } from '@/lib/hope-db';
+import { toAuditJsonString } from '@/lib/audit-types';
 
-export interface ProductOverviewItem {
+export interface ProductItem {
   prodCode: string;
   description: string;
   unit: string;
-  family: string;
-  currentUnitPrice: number | null;
-  priceSince: string | null;
-  previousPrice: number | null;
-  priceRecordCount: number;
-  unitsSold: number;
-  salesRevenue: number;
-  lastSold: string | null;
+  currentPrice: number | null;
+  currentPriceEffDate: string | null;
+  priceCount: number;
+  isDeleted: boolean;
+  status: 'Active' | 'Inactive';
+  stamp: string | null;
 }
 
-export interface PriceHistoryItem {
-  prodCode: string;
-  description: string;
-  unit: string;
+export interface PriceRecordItem {
   effDate: string;
-  unitPrice: number;
-  previousPrice: number | null;
-  status: 'Current' | 'Past' | 'Future-dated';
-}
-
-export interface ProductDetailPriceRow {
   prodCode: string;
-  effDate: string;
   unitPrice: number;
-  previousPrice: number | null;
-  status: 'Current' | 'Past' | 'Future-dated';
-  canCorrectPrice: boolean;
+  isDeleted: boolean;
+  status: 'Active' | 'Inactive';
+  stamp: string | null;
 }
 
-export interface ProductDetailItem {
-  prodCode: string;
-  description: string;
-  unit: string;
-  family: string;
-  currentUnitPrice: number | null;
-  priceSince: string | null;
-  previousPrice: number | null;
-  priceRecordCount: number;
-  unitsSold: number;
-  salesRevenue: number;
-  lastSold: string | null;
-  hasSales: boolean;
-  priceHistory: ProductDetailPriceRow[];
-}
-
-export interface ProductsSummaryMetrics {
+export interface ProductsMetrics {
   totalProducts: number;
-  totalFamilies: number;
+  activeCount: number;
+  inactiveCount: number;
   totalPriceRecords: number;
-  priceChangesRecorded: number;
-  totalUnitsSold: number;
-  totalSalesRevenue: number;
-  familyCounts: Record<string, number>;
-  allUnits: string[];
+  unitCounts: Record<string, number>;
+  nextSuggestedProdCode: string;
 }
 
-function getSqliteDb(): DatabaseSync {
-  const dbPath = path.join(process.cwd(), 'hope.db');
-  return new DatabaseSync(dbPath);
+export interface ProductAuditLogItem {
+  auditId: number;
+  tableName: 'PRODUCT' | 'PRICEHIST' | string;
+  action: 'ADD' | 'EDIT' | 'DELETE' | 'RESTORE';
+  recordKey: string;
+  oldValues: string | null;
+  newValues: string | null;
+  actionBy: string;
+  actionAt: string;
+}
+
+// Backwards compatibility interfaces
+export type ProductOverviewItem = any;
+export type PriceHistoryItem = any;
+export type ProductsSummaryMetrics = any;
+export type ProductDetailItem = any;
+
+function getSqliteDb(): HopeDatabase {
+  return getHopeDb();
 }
 
 function isSupabaseLive(): boolean {
@@ -78,191 +63,145 @@ function isSupabaseLive(): boolean {
 }
 
 /**
- * Fetch products overview list, price history list, and summary metrics.
+ * Fetch products list with derived current price, price history records, and audit log.
  */
 export async function getProductsPageData(): Promise<{
-  products: ProductOverviewItem[];
-  priceHistory: PriceHistoryItem[];
-  metrics: ProductsSummaryMetrics;
+  products: ProductItem[];
+  priceHistory: PriceRecordItem[];
+  metrics: ProductsMetrics;
+  recentAudits: ProductAuditLogItem[];
 }> {
-  if (isSupabaseLive()) {
-    try {
-      const supabase = await createClient();
-
-      const [prodsRes, histRes, unitsRes] = await Promise.all([
-        supabase.from('v_product_overview').select('*').order('prodCode', { ascending: true }),
-        supabase.from('v_price_history').select('*').order('effDate', { ascending: false }),
-        supabase.from('PRODUCT').select('unit'),
-      ]);
-
-      if (!prodsRes.error && !histRes.error) {
-        const products: ProductOverviewItem[] = (prodsRes.data || []).map((r: any) => ({
-          prodCode: String(r.prodCode),
-          description: String(r.description || ''),
-          unit: String(r.unit || 'pc'),
-          family: getProductFamily(String(r.prodCode)),
-          currentUnitPrice: r.currentUnitPrice != null ? Number(r.currentUnitPrice) : null,
-          priceSince: r.priceSince ? String(r.priceSince) : null,
-          previousPrice: r.previousPrice != null ? Number(r.previousPrice) : null,
-          priceRecordCount: Number(r.priceRecordCount || 0),
-          unitsSold: Number(r.unitsSold || 0),
-          salesRevenue: Number(r.salesRevenue || 0),
-          lastSold: r.lastSold ? String(r.lastSold) : null,
-        }));
-
-        const priceHistory: PriceHistoryItem[] = (histRes.data || []).map((r: any) => ({
-          prodCode: String(r.prodCode),
-          description: String(r.description || ''),
-          unit: String(r.unit || 'pc'),
-          effDate: String(r.effDate),
-          unitPrice: Number(r.unitPrice),
-          previousPrice: r.previousPrice != null ? Number(r.previousPrice) : null,
-          status: (r.status || 'Past') as 'Current' | 'Past' | 'Future-dated',
-        }));
-
-        // Calculate family counts
-        const familyCounts: Record<string, number> = { ALL: products.length };
-        for (const p of products) {
-          familyCounts[p.family] = (familyCounts[p.family] || 0) + 1;
-        }
-
-        const distinctFamilies = Object.keys(familyCounts).filter((k) => k !== 'ALL');
-        const totalPriceRecords = priceHistory.length;
-        const totalUnitsSold = products.reduce((acc, p) => acc + p.unitsSold, 0);
-        const totalSalesRevenue = products.reduce((acc, p) => acc + p.salesRevenue, 0);
-
-        const unitsSet = new Set<string>();
-        for (const u of unitsRes.data || []) {
-          if (u.unit) unitsSet.add(String(u.unit).trim());
-        }
-        if (unitsSet.size === 0) unitsSet.add('CPU');
-
-        return {
-          products,
-          priceHistory,
-          metrics: {
-            totalProducts: products.length,
-            totalFamilies: distinctFamilies.length,
-            totalPriceRecords,
-            priceChangesRecorded: Math.max(0, totalPriceRecords - products.length),
-            totalUnitsSold,
-            totalSalesRevenue,
-            familyCounts,
-            allUnits: Array.from(unitsSet).sort(),
-          },
-        };
-      }
-    } catch {
-      // Fall through to SQLite
-    }
-  }
-
-  // SQLite fallback
   const db = getSqliteDb();
 
-  const rawProducts = db.prepare(`SELECT * FROM v_product_overview ORDER BY prodCode ASC`).all() as any[];
-  const rawHist = db.prepare(`SELECT * FROM v_price_history ORDER BY effDate DESC, prodCode ASC`).all() as any[];
-  const rawUnits = db.prepare(`SELECT DISTINCT unit FROM PRODUCT WHERE unit IS NOT NULL`).all() as any[];
+  const prodRows = await db.query(`
+    SELECT 
+      p.prodCode, 
+      p.description, 
+      p.unit, 
+      p.is_deleted, 
+      p.stamp,
+      (
+        SELECT ph.unitPrice 
+        FROM PRICEHIST ph 
+        WHERE ph.prodCode = p.prodCode 
+          AND ph.effDate <= CURRENT_DATE
+          AND ph.is_deleted = 0
+        ORDER BY ph.effDate DESC 
+        LIMIT 1
+      ) AS currentPrice,
+      (
+        SELECT ph.effDate 
+        FROM PRICEHIST ph 
+        WHERE ph.prodCode = p.prodCode 
+          AND ph.effDate <= CURRENT_DATE
+          AND ph.is_deleted = 0
+        ORDER BY ph.effDate DESC 
+        LIMIT 1
+      ) AS currentPriceEffDate,
+      (
+        SELECT count(*) 
+        FROM PRICEHIST ph 
+        WHERE ph.prodCode = p.prodCode
+      ) AS priceCount
+    FROM PRODUCT p
+    ORDER BY p.prodCode ASC
+  `);
 
-  const products: ProductOverviewItem[] = rawProducts.map((r: any) => ({
-    prodCode: String(r.prodCode),
-    description: String(r.description || ''),
-    unit: String(r.unit || 'pc'),
-    family: getProductFamily(String(r.prodCode)),
-    currentUnitPrice: r.currentUnitPrice != null ? Number(r.currentUnitPrice) : null,
-    priceSince: r.priceSince ? String(r.priceSince) : null,
-    previousPrice: r.previousPrice != null ? Number(r.previousPrice) : null,
-    priceRecordCount: Number(r.priceRecordCount || 0),
-    unitsSold: Number(r.unitsSold || 0),
-    salesRevenue: Number(r.salesRevenue || 0),
-    lastSold: r.lastSold ? String(r.lastSold) : null,
-  }));
+  const priceRows = await db.query(`
+    SELECT effDate, prodCode, unitPrice, is_deleted, stamp
+    FROM PRICEHIST
+    ORDER BY effDate DESC, prodCode ASC
+  `);
 
-  const priceHistory: PriceHistoryItem[] = rawHist.map((r: any) => ({
-    prodCode: String(r.prodCode),
-    description: String(r.description || ''),
-    unit: String(r.unit || 'pc'),
-    effDate: String(r.effDate),
-    unitPrice: Number(r.unitPrice),
-    previousPrice: r.previousPrice != null ? Number(r.previousPrice) : null,
-    status: (r.status || 'Past') as 'Current' | 'Past' | 'Future-dated',
-  }));
+  const priceHistory: PriceRecordItem[] = priceRows.map((r: any) => {
+    const isDeleted = Boolean(r.is_deleted === 1 || r.is_deleted === true || r.is_deleted === '1');
+    const rawEff = r.effDate ?? r.effdate;
+    const effDateStr = rawEff instanceof Date ? rawEff.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }) : String(rawEff || '');
+    return {
+      effDate: effDateStr,
+      prodCode: String(r.prodCode ?? r.prodcode ?? ''),
+      unitPrice: Number(r.unitPrice ?? r.unitprice ?? 0),
+      isDeleted,
+      status: isDeleted ? 'Inactive' : 'Active',
+      stamp: r.stamp ? String(r.stamp) : null,
+    };
+  });
 
-  const familyCounts: Record<string, number> = { ALL: products.length };
+  const products: ProductItem[] = prodRows.map((r: any) => {
+    const isDeleted = Boolean(r.is_deleted === 1 || r.is_deleted === true || r.is_deleted === '1');
+    const rawEff = r.currentPriceEffDate ?? r.currentpriceeffdate;
+    const effDateStr = rawEff ? (rawEff instanceof Date ? rawEff.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }) : String(rawEff)) : null;
+    const rawPrice = r.currentPrice ?? r.currentprice;
+    const currentPrice = rawPrice != null && rawPrice !== '' ? Number(rawPrice) : null;
+
+    return {
+      prodCode: String(r.prodCode ?? r.prodcode ?? ''),
+      description: String(r.description || ''),
+      unit: String(r.unit || 'pc'),
+      currentPrice: isDeleted ? null : currentPrice,
+      currentPriceEffDate: isDeleted ? null : effDateStr,
+      priceCount: Number(r.priceCount ?? r.pricecount ?? 0),
+      isDeleted,
+      status: isDeleted ? 'Inactive' : 'Active',
+      stamp: r.stamp ? String(r.stamp) : null,
+    };
+  });
+
+  const activeCount = products.filter((p) => !p.isDeleted).length;
+  const inactiveCount = products.filter((p) => p.isDeleted).length;
+
+  const unitCounts: Record<string, number> = {};
   for (const p of products) {
-    familyCounts[p.family] = (familyCounts[p.family] || 0) + 1;
+    unitCounts[p.unit] = (unitCounts[p.unit] || 0) + 1;
   }
-  const distinctFamilies = Object.keys(familyCounts).filter((k) => k !== 'ALL');
-  const totalPriceRecords = priceHistory.length;
-  const totalUnitsSold = products.reduce((acc, p) => acc + p.unitsSold, 0);
-  const totalSalesRevenue = products.reduce((acc, p) => acc + p.salesRevenue, 0);
 
-  const units = rawUnits.map((u: any) => String(u.unit).trim()).filter(Boolean);
-  if (units.length === 0) units.push('CPU');
+  let maxPNum = 0;
+  for (const p of products) {
+    const m = p.prodCode.match(/^P-?(\d+)$/i);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (!isNaN(n) && n > maxPNum) maxPNum = n;
+    }
+  }
+  const nextSuggestedProdCode = maxPNum > 0 
+    ? `P-${String(maxPNum + 1).padStart(3, '0')}`
+    : `P-${String(products.length + 1).padStart(3, '0')}`;
+
+  let recentAudits: ProductAuditLogItem[] = [];
+  try {
+    const auditRows = await db.query(`
+      SELECT audit_id, table_name, action, record_key, old_values, new_values, action_by, action_at
+      FROM audit_log
+      WHERE UPPER(table_name) IN ('PRODUCT', 'PRICEHIST')
+      ORDER BY audit_id DESC
+      LIMIT 30
+    `);
+
+    recentAudits = auditRows.map((r: any) => ({
+      auditId: Number(r.audit_id ?? r.auditid ?? 0),
+      tableName: String(r.table_name ?? r.tablename ?? 'PRODUCT').toUpperCase(),
+      action: (r.action || 'EDIT') as any,
+      recordKey: String(r.record_key ?? r.recordkey ?? ''),
+      oldValues: toAuditJsonString(r.old_values ?? r.oldvalues),
+      newValues: toAuditJsonString(r.new_values ?? r.newvalues),
+      actionBy: String(r.action_by ?? r.actionby ?? 'system'),
+      actionAt: (r.action_at ?? r.actionat) ? String(r.action_at ?? r.actionat) : '',
+    }));
+  } catch {}
 
   return {
     products,
     priceHistory,
     metrics: {
       totalProducts: products.length,
-      totalFamilies: distinctFamilies.length,
-      totalPriceRecords,
-      priceChangesRecorded: Math.max(0, totalPriceRecords - products.length),
-      totalUnitsSold,
-      totalSalesRevenue,
-      familyCounts,
-      allUnits: Array.from(new Set(units)).sort(),
+      activeCount,
+      inactiveCount,
+      totalPriceRecords: priceHistory.length,
+      unitCounts,
+      nextSuggestedProdCode,
     },
+    recentAudits,
   };
 }
 
-/**
- * Fetch full details and price history for a single product.
- */
-export async function getProductDetailData(prodCode: string): Promise<ProductDetailItem | null> {
-  const cleanCode = prodCode.trim().toUpperCase();
 
-  const { products } = await getProductsPageData();
-  const prod = products.find((p) => p.prodCode.toUpperCase() === cleanCode);
-  if (!prod) return null;
-
-  const db = getSqliteDb();
-
-  // Fetch all price records for this product, ordered newest first
-  const rows = db.prepare(`
-    SELECT * FROM v_price_history
-    WHERE prodCode = ?
-    ORDER BY effDate DESC
-  `).all(cleanCode) as any[];
-
-  // Find latest effDate among all rows
-  const latestEffDate = rows.length > 0 ? rows[0].effDate : null;
-
-  // Check if any sale exists on or after latestEffDate (for R-09 eligibility)
-  const hasSaleAfterLatest = latestEffDate
-    ? Boolean(
-        db.prepare(`
-          SELECT 1 FROM SALESDETAIL sd
-          JOIN SALES s ON s.transNo = sd.transNo
-          WHERE sd.prodCode = ? AND s.salesDate >= ?
-          LIMIT 1
-        `).get(cleanCode, latestEffDate)
-      )
-    : true;
-
-  const priceHistory: ProductDetailPriceRow[] = rows.map((r, idx) => ({
-    prodCode: String(r.prodCode),
-    effDate: String(r.effDate),
-    unitPrice: Number(r.unitPrice),
-    previousPrice: r.previousPrice != null ? Number(r.previousPrice) : null,
-    status: (r.status || 'Past') as 'Current' | 'Past' | 'Future-dated',
-    // Only latest row (idx === 0) can be corrected, and ONLY if no sale on or after its effDate
-    canCorrectPrice: idx === 0 && !hasSaleAfterLatest,
-  }));
-
-  return {
-    ...prod,
-    hasSales: prod.unitsSold > 0,
-    priceHistory,
-  };
-}

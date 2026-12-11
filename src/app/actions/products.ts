@@ -2,20 +2,19 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { DatabaseSync } from 'node:sqlite';
-import path from 'node:path';
-import { createClient } from '@/lib/supabase/server';
-import { getCurrentUser } from './auth';
+import { getHopeDb, sanitizeDbError, isDatabaseReadOnly, type HopeDatabase } from '@/lib/hope-db';
+import { recordFallbackAuditLog } from '@/lib/audit';
+import { getCurrentUser, checkUserPermission } from './auth';
 
-function getSqliteDb(): DatabaseSync {
-  const dbPath = path.join(process.cwd(), 'hope.db');
-  return new DatabaseSync(dbPath);
+function getSqliteDb(): HopeDatabase {
+  return getHopeDb();
 }
 
-function getManilaToday(): string {
-  // Asia/Manila current date in YYYY-MM-DD
+function getStampString(action: 'CREATED' | 'EDITED' | 'DELETED' | 'RESTORED', byUser = 'system'): string {
   const now = new Date();
-  return now.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+  const dateStr = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+  const timeStr = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Manila' });
+  return `${action} ${byUser} ${dateStr} ${timeStr}`;
 }
 
 // ========================================================================
@@ -23,386 +22,472 @@ function getManilaToday(): string {
 // ========================================================================
 
 const addProductSchema = z.object({
-  prodCode: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(
-      /^[A-Z]{2,4}-[A-Z0-9-]+$/,
-      'Product code must follow the pattern FAM-XXXX (2-4 uppercase letters, a hyphen, then uppercase letters, digits and hyphens).'
-    ),
-  description: z.string().trim().min(1, 'Product description is required').max(255),
-  unit: z.string().trim().toLowerCase().min(1, 'Unit of measurement is required').max(30),
-  initialPrice: z.number().positive('Unit price must be greater than zero'),
-  effDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Valid effective date is required'),
-});
-
-const newPriceSchema = z.object({
-  prodCode: z.string().trim().toUpperCase().min(1, 'Product code is required'),
-  unitPrice: z.number().positive('Unit price must be greater than zero'),
-  effDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Valid effective date is required'),
-});
-
-const correctPriceSchema = z.object({
-  prodCode: z.string().trim().toUpperCase().min(1, 'Product code is required'),
-  unitPrice: z.number().positive('Unit price must be greater than zero'),
+  prodCode: z.string().trim().min(1, 'Product code is required').max(6, 'Product code cannot exceed 6 characters (VARCHAR(6)).'),
+  description: z.string().trim().min(1, 'Product description is required').max(30, 'Description cannot exceed 30 characters (VARCHAR(30)).'),
+  unit: z.enum(['pc', 'ea', 'mtr', 'pkg', 'ltr'], {
+    errorMap: () => ({ message: 'Unit must be one of: pc, ea, mtr, pkg, ltr (Schema CHECK constraint).' }),
+  }),
+  initialPrice: z.number().positive('Price must be greater than zero').optional(),
+  effDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Valid effective date (YYYY-MM-DD) is required').optional(),
 });
 
 const updateProductSchema = z.object({
-  prodCode: z.string().trim().toUpperCase().min(1, 'Product code is required'),
-  description: z.string().trim().min(1, 'Product description is required').max(255),
-  unit: z.string().trim().toLowerCase().min(1, 'Unit of measurement is required').max(30),
+  prodCode: z.string().trim().min(1, 'Product code is required').max(6),
+  description: z.string().trim().min(1, 'Product description is required').max(30, 'Description cannot exceed 30 characters (VARCHAR(30)).'),
+  unit: z.enum(['pc', 'ea', 'mtr', 'pkg', 'ltr'], {
+    errorMap: () => ({ message: 'Unit must be one of: pc, ea, mtr, pkg, ltr.' }),
+  }),
+});
+
+const priceRecordSchema = z.object({
+  prodCode: z.string().trim().min(1, 'Product code is required').max(6),
+  effDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Valid effective date (YYYY-MM-DD) is required'),
+  unitPrice: z.number().positive('Unit price must be greater than zero'),
+  allowUpdate: z.boolean().optional(),
 });
 
 export type AddProductInput = z.infer<typeof addProductSchema>;
-export type NewPriceInput = z.infer<typeof newPriceSchema>;
-export type CorrectPriceInput = z.infer<typeof correctPriceSchema>;
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
-
-// Helper to assert admin role
-async function assertAdmin(): Promise<void> {
-  const user = await getCurrentUser();
-  if (!user || user.role !== 'admin') {
-    throw new Error('Access denied. Only system administrators can perform this action.');
-  }
-}
-
-function isSupabaseLive(): boolean {
-  return Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL &&
-    !process.env.NEXT_PUBLIC_SUPABASE_URL.includes('your-project') &&
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY &&
-    !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY.includes('your-anon')
-  );
-}
+export type PriceRecordInput = z.infer<typeof priceRecordSchema>;
+export type NewPriceInput = PriceRecordInput;
+export type CorrectPriceInput = { prodCode: string; unitPrice: number };
 
 // ========================================================================
-// 1. ADD PRODUCT ACTION (R-01, R-02, R-03, R-04, R-05)
+// 1. ADD PRODUCT ACTION
 // ========================================================================
 export async function addProductAction(input: AddProductInput) {
   try {
-    await assertAdmin();
+    if (isDatabaseReadOnly()) {
+      return { error: 'This deployed environment is in read-only mode to protect canonical data. Writes are available in local development or with Turso configured.' };
+    }
+
+    const auth = await checkUserPermission('add_product');
+    if (!auth.authorized) {
+      return { error: auth.error || 'Access denied: Missing right add_product.' };
+    }
+    const user = auth.user;
+    const userName = user?.fullName || user?.email?.split('@')[0] || 'staff';
     const validated = addProductSchema.parse(input);
-    const today = getManilaToday();
+    const code = validated.prodCode.toUpperCase();
+    const stampStr = getStampString('CREATED', userName);
 
-    // R-05: Effective date cannot be in the future
-    if (validated.effDate > today) {
-      return { error: 'The effective date cannot be in the future.' };
-    }
-
-    if (isSupabaseLive()) {
-      try {
-        const supabase = await createClient();
-        const { data, error } = await supabase.rpc('create_product', {
-          p_prod_code: validated.prodCode,
-          p_description: validated.description,
-          p_unit: validated.unit,
-          p_initial_price: validated.initialPrice,
-          p_eff_date: validated.effDate,
-        });
-
-        if (error) return { error: error.message };
-        revalidatePath('/products');
-        return { success: true, prodCode: data };
-      } catch (err: any) {
-        return { error: err?.message || 'Database error creating product' };
-      }
-    }
-
-    // SQLite fallback
     const db = getSqliteDb();
 
-    // Check duplicate code (R-02)
-    const existingCode = db.prepare('SELECT prodCode FROM PRODUCT WHERE prodCode = ?').get(validated.prodCode);
+    // Check duplicate prodCode
+    const existingCode = await db.get('SELECT prodCode FROM PRODUCT WHERE prodCode = ?', [code]);
     if (existingCode) {
-      return { error: `Product code "${validated.prodCode}" already exists.` };
+      return { error: `Product code "${code}" already exists.` };
     }
 
-    // Check duplicate description case-insensitively (R-03)
-    const existingDesc = db
-      .prepare('SELECT prodCode FROM PRODUCT WHERE LOWER(TRIM(description)) = LOWER(?)')
-      .get(validated.description);
-    if (existingDesc) {
-      return { error: 'A product with this description already exists.' };
+    // Atomic insert of product and initial price using LibSQL batch
+    const batchStatements: Array<{ sql: string; args: any[] }> = [
+      {
+        sql: `INSERT INTO PRODUCT (prodCode, description, unit, is_deleted, stamp) VALUES (?, ?, ?, false, ?)`,
+        args: [code, validated.description, validated.unit, stampStr],
+      },
+    ];
+
+    if (validated.initialPrice && validated.effDate) {
+      batchStatements.push({
+        sql: `INSERT INTO PRICEHIST (effDate, prodCode, unitPrice, is_deleted, stamp) VALUES (?, ?, ?, false, ?)`,
+        args: [validated.effDate, code, validated.initialPrice, stampStr],
+      });
     }
 
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      db.prepare(`
-        INSERT INTO PRODUCT (prodCode, description, unit)
-        VALUES (?, ?, ?)
-      `).run(validated.prodCode, validated.description, validated.unit);
+    await db.withActor(userName, async (tx) => {
+      await tx.batch(batchStatements);
+      await recordFallbackAuditLog(tx, {
+        tableName: 'PRODUCT',
+        action: 'ADD',
+        recordKey: code,
+        newValues: { description: validated.description, unit: validated.unit },
+        actionBy: userName,
+      });
+    });
 
-      db.prepare(`
-        INSERT INTO PRICEHIST (effDate, prodCode, unitPrice)
-        VALUES (?, ?, ?)
-      `).run(validated.effDate, validated.prodCode, validated.initialPrice);
-
-      db.exec('COMMIT');
-      revalidatePath('/products');
-      return { success: true, prodCode: validated.prodCode };
-    } catch (dbErr: any) {
-      db.exec('ROLLBACK');
-      return { error: dbErr?.message || 'Failed to add product to catalog.' };
-    }
+    revalidatePath('/products');
+    return { success: true, prodCode: code };
   } catch (err: any) {
-    if (err instanceof z.ZodError) {
-      return { error: err.errors[0]?.message || 'Invalid product parameters' };
-    }
-    return { error: err?.message || 'Failed to add product' };
+    return { error: sanitizeDbError(err, 'Failed to add product.') };
   }
 }
 
 // ========================================================================
-// 2. ADD NEW PRICE ACTION (R-04, R-05, R-06, R-08)
-// ========================================================================
-export async function addNewPriceAction(input: NewPriceInput) {
-  try {
-    await assertAdmin();
-    const validated = newPriceSchema.parse(input);
-    const today = getManilaToday();
-
-    // R-05: Effective date cannot be in the future
-    if (validated.effDate > today) {
-      return { error: 'The effective date cannot be in the future.' };
-    }
-
-    if (isSupabaseLive()) {
-      try {
-        const supabase = await createClient();
-        const { error } = await supabase.rpc('add_price_record', {
-          p_prod_code: validated.prodCode,
-          p_unit_price: validated.unitPrice,
-          p_eff_date: validated.effDate,
-        });
-
-        if (error) return { error: error.message };
-        revalidatePath('/products');
-        return { success: true };
-      } catch (err: any) {
-        return { error: err?.message || 'Database error adding price record' };
-      }
-    }
-
-    // SQLite fallback
-    const db = getSqliteDb();
-
-    // Check product exists
-    const prod = db.prepare('SELECT prodCode FROM PRODUCT WHERE prodCode = ?').get(validated.prodCode) as any;
-    if (!prod) {
-      return { error: 'Product not found.' };
-    }
-
-    // Fetch latest price record
-    const latestPrice = db
-      .prepare('SELECT effDate, unitPrice FROM PRICEHIST WHERE prodCode = ? ORDER BY effDate DESC LIMIT 1')
-      .get(validated.prodCode) as any;
-
-    // R-05: Must be later than latest price record
-    if (latestPrice && validated.effDate <= latestPrice.effDate) {
-      return {
-        error: `The effective date must be after the latest price record (${latestPrice.effDate}).`,
-      };
-    }
-
-    // R-08: New price cannot equal current price
-    if (latestPrice && Math.abs(Number(latestPrice.unitPrice) - validated.unitPrice) < 0.001) {
-      return { error: 'The new price is the same as the current price.' };
-    }
-
-    // R-06: Must be later than product's latest sale date
-    const latestSale = db
-      .prepare(`
-        SELECT MAX(s.salesDate) AS maxSaleDate
-        FROM SALESDETAIL sd
-        JOIN SALES s ON s.transNo = sd.transNo
-        WHERE sd.prodCode = ?
-      `)
-      .get(validated.prodCode) as any;
-
-    if (latestSale?.maxSaleDate && validated.effDate <= latestSale.maxSaleDate) {
-      return {
-        error: `This product has sales dated ${latestSale.maxSaleDate}. The effective date must be after it, so past sales keep their original price.`,
-      };
-    }
-
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      db.prepare(`
-        INSERT INTO PRICEHIST (effDate, prodCode, unitPrice)
-        VALUES (?, ?, ?)
-      `).run(validated.effDate, validated.prodCode, validated.unitPrice);
-
-      db.exec('COMMIT');
-      revalidatePath('/products');
-      return { success: true };
-    } catch (dbErr: any) {
-      db.exec('ROLLBACK');
-      return { error: dbErr?.message || 'Failed to record price change.' };
-    }
-  } catch (err: any) {
-    if (err instanceof z.ZodError) {
-      return { error: err.errors[0]?.message || 'Invalid price parameters' };
-    }
-    return { error: err?.message || 'Failed to record new price' };
-  }
-}
-
-// ========================================================================
-// 3. CORRECT PRICE ACTION (R-04, R-09)
-// ========================================================================
-export async function correctPriceAction(input: CorrectPriceInput) {
-  try {
-    await assertAdmin();
-    const validated = correctPriceSchema.parse(input);
-
-    if (isSupabaseLive()) {
-      try {
-        const supabase = await createClient();
-        const { error } = await supabase.rpc('correct_price_record', {
-          p_prod_code: validated.prodCode,
-          p_new_price: validated.unitPrice,
-        });
-
-        if (error) return { error: error.message };
-        revalidatePath('/products');
-        return { success: true };
-      } catch (err: any) {
-        return { error: err?.message || 'Database error correcting price' };
-      }
-    }
-
-    // SQLite fallback
-    const db = getSqliteDb();
-
-    // Fetch latest effDate
-    const latestRow = db
-      .prepare('SELECT effDate FROM PRICEHIST WHERE prodCode = ? ORDER BY effDate DESC LIMIT 1')
-      .get(validated.prodCode) as any;
-
-    if (!latestRow) {
-      return { error: 'No price records found for this product.' };
-    }
-
-    // R-09: Verify no sales on or after latest effDate
-    const saleCheck = db
-      .prepare(`
-        SELECT 1 FROM SALESDETAIL sd
-        JOIN SALES s ON s.transNo = sd.transNo
-        WHERE sd.prodCode = ? AND s.salesDate >= ?
-        LIMIT 1
-      `)
-      .get(validated.prodCode, latestRow.effDate);
-
-    if (saleCheck) {
-      return {
-        error: 'This price is already used by a sale and cannot be changed. Add a new price instead.',
-      };
-    }
-
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      db.prepare(`
-        UPDATE PRICEHIST
-        SET unitPrice = ?
-        WHERE prodCode = ? AND effDate = ?
-      `).run(validated.unitPrice, validated.prodCode, latestRow.effDate);
-
-      db.exec('COMMIT');
-      revalidatePath('/products');
-      return { success: true };
-    } catch (dbErr: any) {
-      db.exec('ROLLBACK');
-      return { error: dbErr?.message || 'Failed to correct price.' };
-    }
-  } catch (err: any) {
-    if (err instanceof z.ZodError) {
-      return { error: err.errors[0]?.message || 'Invalid correction parameters' };
-    }
-    return { error: err?.message || 'Failed to correct price' };
-  }
-}
-
-// ========================================================================
-// 4. UPDATE PRODUCT ACTION (R-03, R-12)
+// 2. UPDATE PRODUCT ACTION
 // ========================================================================
 export async function updateProductAction(input: UpdateProductInput) {
   try {
-    await assertAdmin();
-    const validated = updateProductSchema.parse(input);
-
-    if (isSupabaseLive()) {
-      try {
-        const supabase = await createClient();
-        const { error } = await supabase.rpc('update_product', {
-          p_prod_code: validated.prodCode,
-          p_description: validated.description,
-          p_unit: validated.unit,
-        });
-
-        if (error) return { error: error.message };
-        revalidatePath('/products');
-        return { success: true };
-      } catch (err: any) {
-        return { error: err?.message || 'Database error updating product' };
-      }
+    if (isDatabaseReadOnly()) {
+      return { error: 'This deployed environment is in read-only mode to protect canonical data. Writes are available in local development or with Turso configured.' };
     }
 
-    // SQLite fallback
+    const auth = await checkUserPermission('edit_product');
+    if (!auth.authorized) {
+      return { error: auth.error || 'Access denied: Missing right edit_product.' };
+    }
+    const user = auth.user;
+    const userName = user?.fullName || user?.email?.split('@')[0] || 'staff';
+    const validated = updateProductSchema.parse(input);
+    const code = validated.prodCode.toUpperCase();
+    const stampStr = getStampString('EDITED', userName);
+
     const db = getSqliteDb();
-
-    // Fetch existing product
-    const existing = db
-      .prepare('SELECT prodCode, unit FROM PRODUCT WHERE prodCode = ?')
-      .get(validated.prodCode) as any;
-
+    const existing = await db.get<any>('SELECT * FROM PRODUCT WHERE prodCode = ?', [code]);
     if (!existing) {
       return { error: 'Product not found.' };
     }
 
-    // Check duplicate description on another product (R-03)
-    const dupDesc = db
-      .prepare(`
-        SELECT prodCode FROM PRODUCT 
-        WHERE LOWER(TRIM(description)) = LOWER(?) 
-          AND prodCode <> ?
-      `)
-      .get(validated.description, validated.prodCode) as any;
-
-    if (dupDesc) {
-      return { error: 'A product with this description already exists.' };
-    }
-
-    // R-12: If unit changed, verify product has not been sold
-    if (existing.unit !== validated.unit) {
-      const hasSales = db
-        .prepare('SELECT 1 FROM SALESDETAIL WHERE prodCode = ? LIMIT 1')
-        .get(validated.prodCode);
-
-      if (hasSales) {
-        return { error: 'The unit cannot be changed because this product has already been sold.' };
-      }
-    }
-
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      db.prepare(`
+    await db.withActor(userName, async (tx) => {
+      await tx.run(`
         UPDATE PRODUCT
-        SET description = ?, unit = ?
+        SET description = ?, unit = ?, stamp = ?
         WHERE prodCode = ?
-      `).run(validated.description, validated.unit, validated.prodCode);
+      `, [validated.description, validated.unit, stampStr, code]);
 
-      db.exec('COMMIT');
-      revalidatePath('/products');
-      return { success: true };
-    } catch (dbErr: any) {
-      db.exec('ROLLBACK');
-      return { error: dbErr?.message || 'Failed to update product.' };
-    }
+      await recordFallbackAuditLog(tx, {
+        tableName: 'PRODUCT',
+        action: 'EDIT',
+        recordKey: code,
+        oldValues: { description: existing.description, unit: existing.unit },
+        newValues: { description: validated.description, unit: validated.unit },
+        actionBy: userName,
+      });
+    });
+
+    revalidatePath('/products');
+    return { success: true };
   } catch (err: any) {
-    if (err instanceof z.ZodError) {
-      return { error: err.errors[0]?.message || 'Invalid parameters' };
-    }
-    return { error: err?.message || 'Failed to update product' };
+    return { error: sanitizeDbError(err, 'Failed to update product.') };
   }
+}
+
+// ========================================================================
+// 3. SOFT-DELETE & RESTORE PRODUCT ACTIONS
+// ========================================================================
+export async function deleteProductAction(prodCode: string) {
+  try {
+    if (isDatabaseReadOnly()) {
+      return { error: 'This deployed environment is in read-only mode to protect canonical data. Writes are available in local development or with Turso configured.' };
+    }
+
+    const auth = await checkUserPermission('delete_product');
+    if (!auth.authorized) {
+      return { error: auth.error || 'Access denied: Missing right delete_product.' };
+    }
+    const user = auth.user;
+    const userName = user?.fullName || user?.email?.split('@')[0] || 'staff';
+    const cleanCode = String(prodCode).trim().toUpperCase();
+    const stampStr = getStampString('DELETED', userName);
+
+    const db = getSqliteDb();
+    const existing = await db.get<any>('SELECT is_deleted, description, unit FROM PRODUCT WHERE prodCode = ?', [cleanCode]);
+    if (!existing) {
+      return { error: `Product #${cleanCode} was not found.` };
+    }
+
+    if (existing.is_deleted === 1 || existing.is_deleted === true) {
+      return { error: `Product #${cleanCode} is already inactive.` };
+    }
+
+    await db.withActor(userName, async (tx) => {
+      await tx.run(`
+        UPDATE PRODUCT 
+        SET is_deleted = 1, stamp = ?
+        WHERE prodCode = ?
+      `, [stampStr, cleanCode]);
+
+      await recordFallbackAuditLog(tx, {
+        tableName: 'PRODUCT',
+        action: 'DELETE',
+        recordKey: cleanCode,
+        oldValues: { prodCode: cleanCode, description: existing.description, unit: existing.unit, is_deleted: 0 },
+        newValues: { prodCode: cleanCode, description: existing.description, unit: existing.unit, is_deleted: 1 },
+        actionBy: userName,
+      });
+    });
+
+    revalidatePath('/products');
+    return { success: true };
+  } catch (err: any) {
+    return { error: sanitizeDbError(err, 'Failed to soft-delete product.') };
+  }
+}
+
+export async function restoreProductAction(prodCode: string) {
+  try {
+    if (isDatabaseReadOnly()) {
+      return { error: 'This deployed environment is in read-only mode to protect canonical data. Writes are available in local development or with Turso configured.' };
+    }
+
+    const user = await getCurrentUser();
+    const role = (user?.role || '').toLowerCase();
+    if (role !== 'admin' && role !== 'superadmin') {
+      return { error: 'Access denied: Only administrative staff can restore products.' };
+    }
+
+    const userName = user?.fullName || user?.email?.split('@')[0] || role;
+    const cleanCode = String(prodCode).trim().toUpperCase();
+    const stampStr = getStampString('RESTORED', userName);
+
+    const db = getSqliteDb();
+    const existing = await db.get<any>('SELECT is_deleted, description, unit FROM PRODUCT WHERE prodCode = ?', [cleanCode]);
+    if (!existing) {
+      return { error: `Product #${cleanCode} was not found.` };
+    }
+
+    if (!existing.is_deleted) {
+      return { error: `Product #${cleanCode} is already active.` };
+    }
+
+    await db.withActor(userName, async (tx) => {
+      await tx.run(`
+        UPDATE PRODUCT 
+        SET is_deleted = 0, stamp = ?
+        WHERE prodCode = ?
+      `, [stampStr, cleanCode]);
+
+      await recordFallbackAuditLog(tx, {
+        tableName: 'PRODUCT',
+        action: 'RESTORE',
+        recordKey: cleanCode,
+        oldValues: { prodCode: cleanCode, description: existing.description, unit: existing.unit, is_deleted: 1 },
+        newValues: { prodCode: cleanCode, description: existing.description, unit: existing.unit, is_deleted: 0 },
+        actionBy: userName,
+      });
+    });
+
+    revalidatePath('/products');
+    return { success: true };
+  } catch (err: any) {
+    return { error: sanitizeDbError(err, 'Failed to restore product.') };
+  }
+}
+
+// ========================================================================
+// 4. PRICE HISTORY ACTIONS (FIGURE 12 & 13)
+// ========================================================================
+export async function addPriceAction(input: PriceRecordInput) {
+  try {
+    if (isDatabaseReadOnly()) {
+      return { error: 'This deployed environment is in read-only mode to protect canonical data. Writes are available in local development or with Turso configured.' };
+    }
+
+    const auth = await checkUserPermission('add_price');
+    if (!auth.authorized) {
+      return { error: auth.error || 'Access denied: Missing right add_price.' };
+    }
+    const user = auth.user;
+    const userName = user?.fullName || user?.email?.split('@')[0] || 'staff';
+    const validated = priceRecordSchema.parse(input);
+    const code = validated.prodCode.toUpperCase();
+    const stampStr = getStampString('CREATED', userName);
+
+    const db = getSqliteDb();
+
+    // Check if price record with same effDate already exists
+    const existing = await db.get<any>('SELECT * FROM PRICEHIST WHERE prodCode = ? AND effDate = ?', [code, validated.effDate]);
+    if (existing) {
+      if (validated.allowUpdate) {
+        const editStampStr = getStampString('EDITED', userName);
+        await db.withActor(userName, async (tx) => {
+          await tx.run(`
+            UPDATE PRICEHIST
+            SET unitPrice = ?, is_deleted = 0, stamp = ?
+            WHERE prodCode = ? AND effDate = ?
+          `, [validated.unitPrice, editStampStr, code, validated.effDate]);
+
+          await recordFallbackAuditLog(tx, {
+            tableName: 'PRICEHIST',
+            action: 'EDIT',
+            recordKey: `${code}:${validated.effDate}`,
+            oldValues: { unitPrice: existing.unitPrice },
+            newValues: { unitPrice: validated.unitPrice },
+            actionBy: userName,
+          });
+        });
+
+        revalidatePath('/products');
+        return { success: true, updated: true };
+      }
+      return { error: `A price record already exists for ${code} on ${validated.effDate}. Edit that record instead.` };
+    }
+
+    await db.withActor(userName, async (tx) => {
+      await tx.run(`
+        INSERT INTO PRICEHIST (effDate, prodCode, unitPrice, is_deleted, stamp)
+        VALUES (?, ?, ?, false, ?)
+      `, [validated.effDate, code, validated.unitPrice, stampStr]);
+
+      await recordFallbackAuditLog(tx, {
+        tableName: 'PRICEHIST',
+        action: 'ADD',
+        recordKey: `${code}:${validated.effDate}`,
+        newValues: { unitPrice: validated.unitPrice },
+        actionBy: userName,
+      });
+    });
+
+    revalidatePath('/products');
+    return { success: true };
+  } catch (err: any) {
+    return { error: sanitizeDbError(err, 'Failed to add price record.') };
+  }
+}
+
+export async function updatePriceAction(input: PriceRecordInput) {
+  try {
+    if (isDatabaseReadOnly()) {
+      return { error: 'This deployed environment is in read-only mode to protect canonical data. Writes are available in local development or with Turso configured.' };
+    }
+
+    const auth = await checkUserPermission('edit_price');
+    if (!auth.authorized) {
+      return { error: auth.error || 'Access denied: Missing right edit_price.' };
+    }
+    const user = auth.user;
+    const userName = user?.fullName || user?.email?.split('@')[0] || 'staff';
+    const validated = priceRecordSchema.parse(input);
+    const code = validated.prodCode.toUpperCase();
+    const stampStr = getStampString('EDITED', userName);
+
+    const db = getSqliteDb();
+    const existing = await db.get<any>('SELECT * FROM PRICEHIST WHERE prodCode = ? AND effDate = ?', [code, validated.effDate]);
+    if (!existing) {
+      return { error: 'Price record not found.' };
+    }
+
+    await db.withActor(userName, async (tx) => {
+      await tx.run(`
+        UPDATE PRICEHIST
+        SET unitPrice = ?, stamp = ?
+        WHERE prodCode = ? AND effDate = ?
+      `, [validated.unitPrice, stampStr, code, validated.effDate]);
+
+      await recordFallbackAuditLog(tx, {
+        tableName: 'PRICEHIST',
+        action: 'EDIT',
+        recordKey: `${code}:${validated.effDate}`,
+        oldValues: { unitPrice: existing.unitPrice },
+        newValues: { unitPrice: validated.unitPrice },
+        actionBy: userName,
+      });
+    });
+
+    revalidatePath('/products');
+    return { success: true };
+  } catch (err: any) {
+    return { error: sanitizeDbError(err, 'Failed to update price record.') };
+  }
+}
+
+export async function deletePriceAction(prodCode: string, effDate: string) {
+  try {
+    if (isDatabaseReadOnly()) {
+      return { error: 'This deployed environment is in read-only mode to protect canonical data. Writes are available in local development or with Turso configured.' };
+    }
+
+    const auth = await checkUserPermission('delete_price');
+    if (!auth.authorized) {
+      return { error: auth.error || 'Access denied: Missing right delete_price.' };
+    }
+    const user = auth.user;
+    const userName = user?.fullName || user?.email?.split('@')[0] || 'staff';
+    const cleanCode = String(prodCode).trim().toUpperCase();
+    const cleanDate = String(effDate).trim();
+    const stampStr = getStampString('DELETED', userName);
+
+    const db = getSqliteDb();
+    const existing = await db.get<any>('SELECT is_deleted FROM PRICEHIST WHERE prodCode = ? AND effDate = ?', [cleanCode, cleanDate]);
+    if (!existing) {
+      return { error: 'Price record not found.' };
+    }
+
+    await db.withActor(userName, async (tx) => {
+      await tx.run(`
+        UPDATE PRICEHIST
+        SET is_deleted = 1, stamp = ?
+        WHERE prodCode = ? AND effDate = ?
+      `, [stampStr, cleanCode, cleanDate]);
+
+      await recordFallbackAuditLog(tx, {
+        tableName: 'PRICEHIST',
+        action: 'DELETE',
+        recordKey: `${cleanCode}:${cleanDate}`,
+        oldValues: { is_deleted: 0 },
+        newValues: { prodCode: cleanCode, effDate: cleanDate, is_deleted: 1 },
+        actionBy: userName,
+      });
+    });
+
+    revalidatePath('/products');
+    return { success: true };
+  } catch (err: any) {
+    return { error: sanitizeDbError(err, 'Failed to soft-delete price record.') };
+  }
+}
+
+export async function restorePriceAction(prodCode: string, effDate: string) {
+  try {
+    if (isDatabaseReadOnly()) {
+      return { error: 'This deployed environment is in read-only mode to protect canonical data. Writes are available in local development or with Turso configured.' };
+    }
+
+    const user = await getCurrentUser();
+    const role = (user?.role || 'admin').toLowerCase();
+    if (!['admin', 'superadmin', 'sales'].includes(role)) {
+      return { error: 'Access denied: Only administrators can restore price records.' };
+    }
+
+    const userName = user?.fullName || user?.email?.split('@')[0] || role;
+    const cleanCode = String(prodCode).trim().toUpperCase();
+    const cleanDate = String(effDate).trim();
+    const stampStr = getStampString('RESTORED', userName);
+
+    const db = getSqliteDb();
+    const existing = await db.get<any>('SELECT is_deleted FROM PRICEHIST WHERE prodCode = ? AND effDate = ?', [cleanCode, cleanDate]);
+    if (!existing) {
+      return { error: 'Price record not found.' };
+    }
+
+    await db.withActor(userName, async (tx) => {
+      await tx.run(`
+        UPDATE PRICEHIST
+        SET is_deleted = 0, stamp = ?
+        WHERE prodCode = ? AND effDate = ?
+      `, [stampStr, cleanCode, cleanDate]);
+
+      await recordFallbackAuditLog(tx, {
+        tableName: 'PRICEHIST',
+        action: 'RESTORE',
+        recordKey: `${cleanCode}:${cleanDate}`,
+        oldValues: { is_deleted: 1 },
+        newValues: { prodCode: cleanCode, effDate: cleanDate, is_deleted: 0 },
+        actionBy: userName,
+      });
+    });
+
+    revalidatePath('/products');
+    return { success: true };
+  } catch (err: any) {
+    return { error: sanitizeDbError(err, 'Failed to restore price record.') };
+  }
+}
+
+// Backward compatibility exports
+export const addNewPriceAction = addPriceAction;
+export async function correctPriceAction(input: { prodCode: string; unitPrice: number; effDate?: string }) {
+  const db = getSqliteDb();
+  let effDate = input.effDate;
+  if (!effDate) {
+    const latest = await db.get<{ effDate: string }>('SELECT effDate FROM PRICEHIST WHERE prodCode = ? ORDER BY effDate DESC LIMIT 1', [input.prodCode.toUpperCase()]);
+    effDate = latest?.effDate;
+  }
+  if (!effDate) {
+    return { error: 'No price record found for this product.' };
+  }
+  return updatePriceAction({
+    prodCode: input.prodCode,
+    effDate,
+    unitPrice: input.unitPrice,
+  });
 }

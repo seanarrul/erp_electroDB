@@ -1,0 +1,41 @@
+# End-to-End Test: register, approve, assign rights, login, sell, pay, run reports (S4-TST-04)
+
+
+Verify the complete lifecycle from new user registration and admin approval/permission setup through creating a sale, recording payment, and verifying results in reports.
+
+01: Register New Staff Account
+Test Steps:
+1. Open the Sign Up page as a new user
+2. Register a new account (for example, sales_rep@test.com)
+Expected Result: Account is created successfully in the system.
+
+02: Admin Approval and Granular Rights Assignment
+Test Steps:
+1. Log in as Superadmin and open User Management
+2. Verify or approve the newly registered account status as Active
+3. Assign specific module rights (Customer View, Product View, Sales Add, Payment Add, and Sales Report View)
+4. Save permissions and log out
+Expected Result: User status is active and assigned permissions save immediately without requiring secondary approval.
+
+03: Login as Newly Configured User
+Test Steps:
+1. Log in using the sales_rep@test.com credentials
+2. Inspect the main navigation menu
+Expected Result: User logs in cleanly and sees only the modules and reports granted by the Superadmin.
+
+04: Execute Sales Transaction
+Test Steps:
+1. Navigate to Sales and create a new transaction for an existing customer with two products
+2. Confirm the system applies the correct price-as-of-date for each item and save the sale
+Expected Result: Sale is saved with accurate totals and an open balance equal to the total amount.
+
+05: Record Payment Against the Sale
+Test Steps:
+1. Open the newly created sale and record a full payment
+Expected Result: Balance updates to 0 and status changes to Paid.
+
+06: Run Reports and Verify Data Consistency
+Test Steps:
+1. Navigate to the Reports module and run the Sales Summary and Customer Balances reports for today's date
+2. Click Print / Save as PDF to verify export output
+Expected Result: Both reports reflect the newly created sale and paid balance accurately, and the print preview formats cleanly.

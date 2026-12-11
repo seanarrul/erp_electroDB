@@ -1,0 +1,46 @@
+#Test Cases: Employee Module (S3-TST-02)
+
+
+EMP-01: View Employee Directory
+Feature: Employee Directory
+Pre-conditions: User is logged in with employee view rights
+Test Steps:
+1. Navigate to the HR module and open the Employees section
+2. Observe the employee directory loading
+Expected Result: Active employee records display cleanly with name, email, assigned department, and current job title.
+
+EMP-02: Add New Employee 
+Feature: Create Employee
+Pre-conditions: Active departments and jobs exist; user has employee add rights
+Test Steps:
+1. Click Add Employee
+2. Fill in required personal details (Full Name, Email, Contact Number, Hire Date)
+3. Assign a Department, Job Title, and starting Salary
+4. Click Save
+Expected Result: Employee record is created, appears in the active directory, and generates an initial entry in their Job History.
+
+EMP-03: Employee Form Validation (Missing Fields)
+Feature: Input Validation
+Pre-conditions: Add Employee form is open
+Test Steps:
+1. Submit the form with missing required fields or an email already registered to another employee
+Expected Result: Submission is blocked
+
+EMP-04: Edit Employee Personal Details
+Feature: Update Employee Profile
+Pre-conditions: An active employee record exists
+Test Steps:
+1. Open an existing employee profile and click Edit
+2. Update contact details or address without altering their job or salary
+3. Click Save
+Expected Result: Personal profile information updates successfully without creating a duplicate job history entry.
+
+EMP-05: Soft Delete and Restore Employee
+Feature: Employee Lifecycle
+Pre-conditions: An active employee exists
+Test Steps:
+1. Soft delete the employee record
+2. Check the Archived/Deleted employee view
+3. Click Restore on the archived employee
+Expected Result: Deleted employee moves out of the active directory into the archived view, and restoring returns them to the active list with all history intact.
+

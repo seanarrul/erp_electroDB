@@ -1,0 +1,43 @@
+#Test Cases: Sales Transaction and Price-as-of-Date (S4-TST-01)
+
+
+SALE-01: Create New Sales Transaction
+Feature: Sales Order Creation
+Pre-conditions: Active customer and active products with prices exist; user has sales add rights
+Test Steps:
+1. Navigate to the Sales module and click New Sale
+2. Select an active Customer and set the Transaction Date
+3. Add one or more products with valid quantities
+4. Review the calculated line subtotals and total amount, then click Save
+Expected Result: Sales transaction is created with accurate totals, appears in the sales list, and records an initial unpaid or partial balance depending on payment status.
+
+SALE-02: Price-as-of-Date Lookup (Current Date)
+Feature: Historical Price Resolution
+Pre-conditions: A product has a current active price
+Test Steps:
+1. Create a new sales transaction using today's date
+2. Add the product to the sale
+Expected Result: System automatically populates the unit price matching the product's current active price.
+
+SALE-03: Price-as-of-Date Lookup (Backdated Transaction)
+Feature: Historical Price Resolution
+Pre-conditions: A product had an initial price of 100 on December 1, and its price was updated to 150 on December 5
+Test Steps:
+1. Create a new sales transaction and set the Transaction Date to December 2
+2. Add the product to the sale
+Expected Result: The historical price of 100 that was effective on December 2 rather than the newer price of 150.
+
+SALE-04: Price Snapshot Preservation After Future Price Changes
+Feature: Transaction Immutability
+Pre-conditions: A completed sales transaction exists for a product at price 100
+Test Steps:
+1. Navigate to the Products module and update the product price to 200
+2. Return to the Sales module and view the previously saved transaction
+Expected Result: Existing sales transaction retains its original unit price of 100 and original total without being altered by the newer product price.
+
+SALE-05: Sales Form Validation
+Feature: Input Validation
+Pre-conditions: New Sale form is open
+Test Steps:
+1. Attempt to save a sale without selecting a customer, with zero line items, or with a quantity of zero or negative
+Expected Result: System blocks submission and displays clear validation error messages.

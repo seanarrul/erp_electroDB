@@ -1,7 +1,7 @@
 'use client';
 
-import React from 'react';
-import { ExternalLink, Info } from 'lucide-react';
+import React, { memo } from 'react';
+import { ExternalLink } from 'lucide-react';
 
 export interface KpiCardItem {
   id: string;
@@ -19,17 +19,21 @@ export interface RightSideKpiPanelProps {
   subtitle?: string;
   cards: KpiCardItem[];
   className?: string;
+  layout?: 'vertical' | 'grid';
 }
 
-export function RightSideKpiPanel({
+export const RightSideKpiPanel = memo(function RightSideKpiPanel({
   title = 'Stats Bar',
   subtitle,
   cards,
   className = '',
+  layout = 'vertical',
 }: RightSideKpiPanelProps) {
+  const isGrid = layout === 'grid';
+
   return (
     <div
-      className={`w-full xl:w-[248px] shrink-0 font-sans ${className}`}
+      className={`${isGrid ? 'w-full font-sans' : 'w-full xl:w-[248px] shrink-0 font-sans'} ${className}`}
       aria-label={title}
     >
       {/* Slim Header */}
@@ -53,8 +57,8 @@ export function RightSideKpiPanel({
         </div>
       )}
 
-      {/* Slimmer Portrait KPI Cards Stack */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:flex xl:flex-col gap-2.5">
+      {/* KPI Cards Container */}
+      <div className={isGrid ? 'grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3' : 'grid grid-cols-1 sm:grid-cols-2 xl:flex xl:flex-col gap-2.5'}>
         {cards.map((card) => {
           const Icon = card.icon;
           const isClickable = Boolean(card.onClick || card.clickable);
@@ -72,13 +76,11 @@ export function RightSideKpiPanel({
                   </span>
                 </div>
 
-                {isClickable ? (
+                {isClickable && (
                   <span className="opacity-0 group-hover:opacity-100 transition-opacity text-[9px] font-mono text-[#0B1F2A] dark:text-white flex items-center gap-0.5 bg-black/5 dark:bg-white/10 px-1.5 py-0.5 rounded-[2px] shrink-0">
                     <span>Audit</span>
                     <ExternalLink className="w-2.5 h-2.5" />
                   </span>
-                ) : (
-                  <Info className="w-2.5 h-2.5 text-[#6B7280]/40 dark:text-text-muted/40 shrink-0" />
                 )}
               </div>
 
@@ -129,4 +131,4 @@ export function RightSideKpiPanel({
       </div>
     </div>
   );
-}
+});

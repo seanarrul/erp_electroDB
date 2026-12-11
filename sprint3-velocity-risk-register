@@ -1,0 +1,35 @@
+# Sprint 3 Velocity Report and Sprint 4 Risk Register
+
+## Velocity Summary
+
+| Sprint | Status |
+|----------|-----------|
+| Sprint 1 | Completed |
+| Sprint 2 | Completed |
+| Sprint 3 | In Progress |
+
+---
+
+# Progress Overview
+
+Human Resources functionality has advanced through department, job, employee, and job history development activities.
+
+---
+
+# Sprint 4 Risks
+
+| Risk | Probability | Impact |
+|--------|-------------|-----------|
+| Report complexity | Medium | High |
+| Integration defects | Medium | High |
+| Late testing activities | High | High |
+| Documentation gaps | Medium | Medium |
+
+---
+
+# Mitigation Plan
+
+- Conduct early testing.
+- Review report requirements.
+- Perform regression testing.
+- Monitor backlog closely.

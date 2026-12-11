@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { formatPHP, formatDate } from '@/lib/utils';
+import { formatUSD, formatDate } from '@/lib/utils';
+import { hasRight, normalizeRole } from '@/lib/permissions';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import type { CustomerDetailData } from '@/lib/data/customers';
@@ -35,6 +37,8 @@ interface CustomerDetailPanelProps {
   customerData: CustomerDetailData | null;
   onClose: () => void;
   userRole?: string;
+  userRights?: string[];
+  onRefreshDetail?: () => void;
   isDrawer?: boolean;
 }
 
@@ -42,11 +46,18 @@ export function CustomerDetailPanel({
   customerData,
   onClose,
   userRole = 'sales',
+  userRights = [],
+  onRefreshDetail,
   isDrawer = false,
 }: CustomerDetailPanelProps) {
-  const isAdmin = userRole.toLowerCase() === 'admin';
-  const isSales = userRole.toLowerCase() === 'sales' || isAdmin;
-  const isCashier = userRole.toLowerCase() === 'cashier' || isAdmin;
+  const normRole = normalizeRole(userRole);
+  const isAdminOrSuper = normRole === 'admin' || normRole === 'superadmin';
+  const isSales = hasRight(userRole, userRights, 'edit_customer');
+  const isCashier =
+    isAdminOrSuper ||
+    String(userRole).toLowerCase() === 'cashier' ||
+    hasRight(userRole, userRights, 'add_sale') ||
+    hasRight(userRole, userRights, 'edit_sale');
 
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isRecordPaymentOpen, setIsRecordPaymentOpen] = useState(false);
@@ -178,68 +189,51 @@ export function CustomerDetailPanel({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs pt-1">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
           <div>
-            <span className="text-[11px] text-[#52615B] block">Orders placed</span>
+            <span className="text-[11px] text-[#52615B] block">Total billed</span>
             <span className="text-base font-semibold font-mono text-[#17231F] mt-0.5 block">
-              {summary.ordersPlaced}
+              {formatUSD(summary.totalBilled ?? 0)}
             </span>
           </div>
 
           <div>
             <span className="text-[11px] text-[#52615B] block">Total paid</span>
-            <span className="text-base font-semibold font-mono text-[#17231F] mt-0.5 block">
-              {formatPHP(summary.totalPaid)}
+            <span className="text-base font-semibold font-mono text-[#245B48] mt-0.5 block">
+              {formatUSD(summary.totalPaid)}
             </span>
           </div>
 
           <div>
-            <span className="text-[11px] text-[#52615B] block">Payment count</span>
-            <span className="text-base font-semibold font-mono text-[#17231F] mt-0.5 block">
-              {summary.paymentCount}
-            </span>
-          </div>
-
-          <div>
-            <span className="text-[11px] text-[#52615B] block">Unpaid orders</span>
-            <span className="mt-0.5 block">
-              {summary.unpaidOrders > 0 ? (
-                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-medium bg-[#FBF2DD] text-[#956316] border border-[#F0E4C3]">
-                  {summary.unpaidOrders} awaiting
-                </span>
-              ) : (
-                <span className="text-xs font-mono text-[#52615B]">0</span>
-              )}
-            </span>
-          </div>
-
-          <div>
-            <span className="text-[11px] text-[#52615B] block">Last payment</span>
-            <span className="text-xs font-medium text-[#17231F] mt-0.5 block">
-              {summary.lastPaymentDate ? (
-                <>
-                  {formatDate(summary.lastPaymentDate)}{' '}
-                  <span className="text-[10px] font-mono text-[#52615B]">
-                    (OR #{summary.lastPaymentOrNo})
-                  </span>
-                </>
-              ) : (
-                '-'
-              )}
-            </span>
-          </div>
-
-          <div>
-            <span className="text-[11px] text-[#52615B] block">Customer since</span>
-            <span className="text-xs font-medium text-[#17231F] mt-0.5 block">
-              {summary.customerSince ? formatDate(summary.customerSince) : '-'}
+            <span className="text-[11px] text-[#52615B] block">Balance due</span>
+            <span
+              className={`text-base font-semibold font-mono mt-0.5 block ${
+                (summary.totalBalance ?? 0) > 0.005 ? 'text-[#B42318]' : 'text-[#245B48]'
+              }`}
+            >
+              {formatUSD(summary.totalBalance ?? 0)}
             </span>
           </div>
         </div>
 
-        <p className="text-[10px] text-[#52615B] border-t border-[#E9EDEA] pt-2 mt-2 leading-relaxed">
-          Orders and dates come from this customer&apos;s sales. Only PAYMENT columns are entered here.
-        </p>
+        <div className="flex items-center justify-between border-t border-[#E9EDEA] pt-2.5 text-xs">
+          <span className="text-[11px] text-[#52615B]">
+            Orders placed:{' '}
+            <strong className="font-mono text-[#17231F]">
+              {summary.ordersPlaced} ({summary.paymentCount} receipts)
+            </strong>
+          </span>
+          <span className="text-[11px] text-[#52615B]">
+            Unpaid:{' '}
+            {summary.unpaidOrders > 0 ? (
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-medium bg-[#FBF2DD] text-[#956316] border border-[#F0E4C3]">
+                {summary.unpaidOrders} awaiting
+              </span>
+            ) : (
+              <strong className="font-mono text-[#17231F]">0</strong>
+            )}
+          </span>
+        </div>
       </div>
 
       {/* 4. Table: Payment History */}
@@ -270,19 +264,26 @@ export function CustomerDetailPanel({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E9EDEA]">
-                {paymentHistory.map((p) => (
+                {paymentHistory.map((p: any) => (
                   <tr key={p.orNo} className="hover:bg-[#F5F6F4] transition-colors">
                     <td className="py-2.5 px-3 text-[#17231F] whitespace-nowrap">
                       {formatDate(p.payDate)}
                     </td>
                     <td className="py-2.5 px-3 font-mono font-medium text-[#17231F] whitespace-nowrap">
-                      #{p.orNo}
+                      <Link
+                        href={`/receipts/${p.orNo}`}
+                        className="text-[#245B48] hover:underline font-semibold"
+                      >
+                        #{p.orNo}
+                      </Link>
                     </td>
                     <td className="py-2.5 px-3 font-mono font-semibold text-[#17231F] text-right whitespace-nowrap">
-                      {formatPHP(p.amount)}
+                      {formatUSD(p.amount)}
                     </td>
                     <td className="py-2.5 px-3 font-mono text-[#245B48] text-right whitespace-nowrap">
-                      #{p.transNo}
+                      <Link href={`/sales/${p.transNo}`} className="hover:underline">
+                        #{p.transNo}
+                      </Link>
                     </td>
                   </tr>
                 ))}
@@ -308,6 +309,8 @@ export function CustomerDetailPanel({
           onClose={() => setIsRecordPaymentOpen(false)}
           custNo={customer.custNo}
           custName={customer.custName}
+          defaultOrNo={customerData.nextSuggestedOrNo}
+          onSuccess={onRefreshDetail}
           eligibleTransactions={eligibleTransactions}
         />
       )}

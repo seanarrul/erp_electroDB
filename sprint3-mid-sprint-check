@@ -1,0 +1,41 @@
+# Sprint 3 Mid-Sprint Check and Impediment Log
+
+## Progress Summary
+
+### Completed
+
+- Department Management development
+- Job Management development
+
+### In Progress
+
+- Employee Management
+- Job History
+
+### Pending
+
+- Final testing
+- Sprint review preparation
+
+---
+
+# Impediments
+
+| ID | Description | Impact | Status |
+|-----|-------------|---------|---------|
+| IMP-01 | Database validation dependency | Medium | Open |
+| IMP-02 | Additional testing required | Medium | Monitoring |
+
+---
+
+# Risks
+
+- Historical salary validation
+- Permission verification
+- Regression testing effort
+
+---
+
+# Scrum Master Assessment
+
+Sprint progress remains within expected targets. Ongoing monitoring is required for testing and validation activities.

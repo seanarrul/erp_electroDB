@@ -1,13 +1,14 @@
 'use client';
 
 import React from 'react';
-import { Database, Users } from 'lucide-react';
+import Image from 'next/image';
 
 interface TeamMember {
   role: string;
   name: string;
   handle: string;
   initials: string;
+  avatar?: string;
 }
 
 const MEMBERS: TeamMember[] = [
@@ -16,98 +17,122 @@ const MEMBERS: TeamMember[] = [
     name: 'DE LEON, Sean Arrul',
     handle: '@seanarrul',
     initials: 'SD',
+    avatar: '/avatars/default-avatar.jpg',
   },
   {
     role: 'DB Admin',
     name: 'DELA CRUZ, Veil',
     handle: '@veil',
     initials: 'VD',
+    avatar: '/avatars/default-avatar.jpg',
   },
   {
     role: 'Tester',
     name: 'ECHAGUE, Arielle',
     handle: '@arielle',
     initials: 'AE',
+    avatar: '/avatars/default-avatar.jpg',
   },
   {
     role: 'UI Designer',
     name: 'CASING, Christian Jay',
     handle: '@christianjay',
     initials: 'CC',
+    avatar: '/avatars/default-avatar.jpg',
   },
   {
     role: 'Developer',
     name: 'Ildefonso, Jeptah Ashley',
     handle: '@jeptah',
     initials: 'JI',
+    avatar: '/avatars/default-avatar.jpg',
   },
 ];
 
+const DISPLAY_NAMES: Record<string, string> = {
+  '@seanarrul': 'Sean Arrul De Leon',
+  '@veil': 'Veil Dela Cruz',
+  '@arielle': 'Arielle Echague',
+  '@christianjay': 'Christian Jay Casing',
+  '@jeptah': 'Jeptah Ashley Ildefonso',
+};
+
 export function ProjectTeamCard() {
   return (
-    <article className="w-full rounded-2xl border border-border bg-surface-1 shadow-xs overflow-hidden font-sans transition-colors duration-150">
-      <div className="p-6 sm:p-8 space-y-6">
-        {/* ── Top Header Toolbar ── */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-border">
-          <div className="space-y-2">
-            {/* Pill badges row */}
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-border bg-surface-2 text-xs font-semibold text-text shadow-2xs">
-                <Database className="w-3.5 h-3.5 text-text" />
-                <span>Group 4 ElectronDB</span>
-              </span>
-              <span className="inline-flex items-center px-3 py-1 rounded-full bg-primary-bg text-primary-fg text-xs font-semibold tracking-wide shadow-2xs">
-                2 BSCS 1
-              </span>
-            </div>
+    <article
+      aria-label="Project Team Credits"
+      className="w-full min-h-[440px] p-5 sm:p-6 rounded-[16px] border border-panel-border bg-panel-navy shadow-[0_1px_2px_rgba(0,0,0,0.20),0_16px_40px_-16px_rgba(6,15,25,0.55)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.40)] flex flex-col justify-between font-sans transition-colors duration-150 animate-in fade-in slide-in-from-bottom-2 duration-200 motion-reduce:animate-none select-none"
+    >
+      {/* ── 1. Formal Header ── */}
+      <div className="pb-4 mb-4 border-b border-panel-border select-none">
+        <span className="block font-mono text-[10px] tracking-[0.16em] uppercase text-panel-text-muted leading-none">
+          PROJECT TEAM
+        </span>
+        <h2 className="font-editorial italic text-[18px] text-panel-text font-normal leading-tight mt-1.5">
+          Group 4 ElectronDB
+        </h2>
+        <p className="font-mono text-[10.5px] text-panel-text-muted mt-1 leading-tight tracking-tight">
+          2 BSCS 1 &bull; 5 contributors
+        </p>
+      </div>
 
-            {/* Main title and subtitle */}
-            <div className="pt-0.5">
-              <h2 className="font-editorial italic font-normal text-2xl sm:text-3xl lg:text-[32px] text-text tracking-tight leading-tight">
-                Group 4 ElectronDB
-              </h2>
-              <p className="text-xs sm:text-sm text-text-muted font-sans mt-1">
-                Information Management Hope ERD &mdash; November 9, 2026
-              </p>
-            </div>
-          </div>
+      {/* ── 2. Members Vertical Timeline ── */}
+      <div className="relative my-auto py-1">
+        {/* Continuous 1px vertical hairline connecting the avatars */}
+        <div
+          className="absolute left-[17.5px] top-4 bottom-4 w-px bg-white/[0.15]"
+          aria-hidden="true"
+        />
 
-          <div className="flex items-center gap-2 font-sans text-xs sm:text-sm text-text-muted shrink-0 self-start sm:self-end">
-            <Users className="w-4 h-4 text-text-faint" />
-            <span>5 core contributors</span>
-          </div>
-        </div>
-
-        {/* ── 5 Member Boxes ── */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 sm:gap-5">
-          {MEMBERS.map((member) => (
-            <div
-              key={member.name}
-              className="group relative rounded-2xl border border-border hover:border-border-control bg-surface-1 dark:bg-surface-2/40 p-5 flex flex-col justify-between min-h-[145px] shadow-sm hover:shadow-md transition-all duration-300 ease-out hover:-translate-y-1 cursor-default select-none"
-            >
-              {/* Author Avatar & Badge Row */}
-              <div className="flex items-center justify-between gap-2">
-                <div className="w-11 h-11 rounded-full ring-2 ring-border select-none shrink-0 bg-[#041a24] dark:bg-white text-white dark:text-[#041a24] flex items-center justify-center font-mono font-bold text-xs shadow-2xs group-hover:scale-105 transition-transform duration-300">
-                  <span>{member.initials}</span>
+        <div className="space-y-4">
+          {MEMBERS.map((member) => {
+            const displayName = DISPLAY_NAMES[member.handle] || member.name;
+            return (
+              <div
+                key={member.handle}
+                title={`${displayName} (${member.handle}) — ${member.role}`}
+                className="group relative flex items-center gap-3.5 px-2 py-1.5 -mx-2 rounded-lg hover:bg-white/[0.04] transition-colors duration-150 cursor-default select-none min-h-[56px]"
+              >
+                {/* 36px circular avatar with permanent default avatar image */}
+                <div className="relative z-10 w-9 h-9 rounded-full ring-1 ring-white/[0.18] group-hover:ring-panel-accent bg-panel-navy-raised overflow-hidden shrink-0 shadow-2xs transition-colors duration-150">
+                  <Image
+                    src={member.avatar || '/avatars/default-avatar.jpg'}
+                    alt={displayName}
+                    width={36}
+                    height={36}
+                    className="w-full h-full object-cover select-none pointer-events-none"
+                    priority
+                  />
                 </div>
 
-                <span className="bg-primary-bg text-primary-fg text-[11px] px-2.5 py-1 rounded-lg font-semibold tracking-wide shadow-2xs">
-                  {member.role}
-                </span>
-              </div>
+                {/* Name & Monospace Role */}
+                <div className="min-w-0 flex-1 flex flex-col justify-center">
+                  <span className="text-[13.5px] font-medium text-panel-text leading-snug truncate">
+                    {displayName}
+                  </span>
+                  <span className="font-mono text-[10px] tracking-[0.08em] uppercase text-panel-text-muted leading-tight mt-0.5 truncate">
+                    {member.role}
+                  </span>
+                </div>
 
-              {/* Name & Handle */}
-              <div className="space-y-0.5 min-w-0 pt-4">
-                <h3 className="text-sm font-bold text-text truncate leading-snug group-hover:text-accent transition-colors">
-                  {member.name}
-                </h3>
-                <p className="text-xs text-text-faint font-sans truncate">
+                {/* @handle Tooltip: dark navy background, light text, matching border */}
+                <div
+                  role="tooltip"
+                  className="pointer-events-none absolute left-12 bottom-full mb-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-30 px-2 py-0.5 rounded-[4px] text-[10.5px] font-mono tracking-tight whitespace-nowrap bg-panel-navy text-panel-text border border-panel-border shadow-[0_4px_12px_rgba(0,0,0,0.45)]"
+                >
                   {member.handle}
-                </p>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
+      </div>
+
+      {/* ── 3. Subtle Monospace Footer ── */}
+      <div className="pt-4 mt-4 border-t border-panel-border flex items-center justify-center select-none">
+        <span className="font-mono text-[9.5px] tracking-[0.18em] uppercase text-panel-text-muted/70">
+          ELECTRONDB &bull; HOPEERP
+        </span>
       </div>
     </article>
   );

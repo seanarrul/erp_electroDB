@@ -257,7 +257,7 @@ export const ERD_RELATIONSHIPS: ErdRelationship[] = [
     toTable: 'SALESDETAIL',
     fromCardinality: '1',
     toCardinality: '1..*',
-    label: 'contains items',
+    label: 'contains item',
     fkColumns: ['transNo'],
   },
   {
@@ -281,20 +281,20 @@ export const ERD_RELATIONSHIPS: ErdRelationship[] = [
 ];
 
 // ------------------------------------------------------------------------
-// DIAGRAM GEOMETRY (Layout in 1200 x 640 Canvas)
-// Clean orthogonal alignment with zero crossing lines
+// DIAGRAM GEOMETRY (Layout in 1335 x 600 Canvas)
+// Clean orthogonal alignment with spacious clearance preventing text clipping
 // ------------------------------------------------------------------------
 export const ERD_GEOMETRY: Record<string, ErdTableGeometry> = {
-  DEPARTMENT: { tableName: 'DEPARTMENT', x: 30, y: 30, width: 190, height: 86 },
-  JOB: { tableName: 'JOB', x: 30, y: 150, width: 190, height: 86 },
-  EMPLOYEE: { tableName: 'EMPLOYEE', x: 30, y: 280, width: 190, height: 194 },
-  JOBHISTORY: { tableName: 'JOBHISTORY', x: 275, y: 70, width: 210, height: 150 },
-  PAYMENT: { tableName: 'PAYMENT', x: 535, y: 60, width: 195, height: 128 },
-  SALES: { tableName: 'SALES', x: 535, y: 290, width: 195, height: 128 },
-  CUSTOMER: { tableName: 'CUSTOMER', x: 535, y: 470, width: 195, height: 128 },
-  SALESDETAIL: { tableName: 'SALESDETAIL', x: 785, y: 290, width: 195, height: 106 },
-  PRICEHIST: { tableName: 'PRICEHIST', x: 1030, y: 80, width: 185, height: 106 },
-  PRODUCT: { tableName: 'PRODUCT', x: 1030, y: 290, width: 185, height: 106 },
+  DEPARTMENT: { tableName: 'DEPARTMENT', x: 30, y: 30, width: 185, height: 86 },
+  JOB: { tableName: 'JOB', x: 30, y: 145, width: 185, height: 86 },
+  EMPLOYEE: { tableName: 'EMPLOYEE', x: 30, y: 260, width: 185, height: 194 },
+  JOBHISTORY: { tableName: 'JOBHISTORY', x: 280, y: 65, width: 205, height: 152 },
+  PAYMENT: { tableName: 'PAYMENT', x: 550, y: 45, width: 195, height: 128 },
+  SALES: { tableName: 'SALES', x: 550, y: 270, width: 195, height: 128 },
+  CUSTOMER: { tableName: 'CUSTOMER', x: 550, y: 450, width: 195, height: 128 },
+  SALESDETAIL: { tableName: 'SALESDETAIL', x: 840, y: 270, width: 195, height: 106 },
+  PRICEHIST: { tableName: 'PRICEHIST', x: 1125, y: 55, width: 180, height: 106 },
+  PRODUCT: { tableName: 'PRODUCT', x: 1125, y: 270, width: 180, height: 106 },
 };
 
 // ------------------------------------------------------------------------

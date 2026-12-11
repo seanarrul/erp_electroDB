@@ -1,0 +1,44 @@
+#Test Cases: Reporting Module - All Seven Reports (S4-TST-03)
+
+
+(Sales Summary, Sales by Customer, Sales by Product / Top Products, Customer Balances / Receivables, Product Price History, Employee Directory / Department Roster, and Employee Job & Salary History).
+
+REP-01: Generate All Seven Reports Successfully
+Feature: Report Generation
+Pre-conditions: Sample transactional, customer, product, and HR data exist in the system; user has full report access
+Test Steps:
+1. Navigate to the Reports module
+2. Open and run each of the seven available reports one by one
+Expected Result: All seven reports load cleanly without errors and display accurate figures matching the underlying module records.
+
+REP-02: Date Range Filtering
+Feature: Date Filter Accuracy
+Pre-conditions: Transactions and history entries exist across multiple dates
+Test Steps:
+1. Open date-filtered reports (such as Sales Summary, Sales by Customer, Price History, and Job History)
+2. Set a specific Start Date and End Date, then apply the filter
+Expected Result: Report displays only records falling within the selected date range, and totals recalculate accurately to match the filtered rows.
+
+REP-03: Top N Ranking Filter
+Feature: Top N Filter
+Pre-conditions: Multiple customers and products have recorded sales
+Test Steps:
+1. Open ranking-enabled reports (such as Top Customers or Top Selling Products)
+2. Set Top N parameter (for example, Top 3 or Top 5) and generate the report
+Expected Result: Report limits output to the exact N highest-ranking records sorted in descending order by sales volume or revenue.
+
+REP-04: Per-Report Permission Enforcement
+Feature: Granular Report Access Control
+Pre-conditions: A test account is granted access to only 2 specific reports and restricted from the other 5
+Test Steps:
+1. Log in with the restricted user account and open the Reports menu
+2. Attempt to access a restricted report directly via URL or API endpoint
+Expected Result: Navigation menu displays only the 2 permitted reports
+
+REP-05: Print and Save as PDF Formatting
+Feature: Export and Print Layout
+Pre-conditions: Any of the seven reports is generated with data on screen
+Test Steps:
+1. Click the Print / Save as PDF button on the report view
+2. Inspect the print preview output
+Expected Result: Print layout renders cleanly with report title, applied filter criteria (date range or Top N), readable columns, and no cut-off tables or UI navigation clutter.

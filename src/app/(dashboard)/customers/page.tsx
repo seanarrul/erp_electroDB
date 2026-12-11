@@ -1,44 +1,48 @@
 import React from 'react';
 import { redirect } from 'next/navigation';
-import { getCustomersPageData } from '@/lib/data/customers';
+import { getCustomersPageData, getCustomerDetailData } from '@/lib/data/customers';
 import { getCurrentUser } from '@/app/actions/auth';
+import { canAccess } from '@/lib/permissions';
 import { CustomersMainView } from '@/components/customers/CustomersMainView';
 
 export const dynamic = 'force-dynamic';
 
 interface CustomersPageProps {
-  searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
+  searchParams?: Promise<{ custNo?: string }>;
 }
 
 export default async function CustomersPage({ searchParams }: CustomersPageProps) {
-  const params = searchParams ? await searchParams : {};
-
-  // Ignore legacy or unknown parameter and redirect to clean custNo URL
-  if (params && 'tab' in params) {
-    const nextParams = new URLSearchParams();
-    if (params.custNo) {
-      const custNoVal = Array.isArray(params.custNo) ? params.custNo[0] : params.custNo;
-      nextParams.set('custNo', custNoVal);
-    }
-    const qs = nextParams.toString();
-    redirect(qs ? `/customers?${qs}` : '/customers');
-  }
-
-  const [pageData, user] = await Promise.all([
-    getCustomersPageData(),
+  const [user, resolvedSearchParams] = await Promise.all([
     getCurrentUser(),
+    searchParams ? searchParams : Promise.resolve({} as { custNo?: string }),
   ]);
 
-  const userRole = user?.role || 'admin';
+  if (!user) {
+    redirect('/login');
+  }
+
+  // Route Guard: verify role/rights permission (A5)
+  if (!canAccess(user.role, 'customer', user.rights || [])) {
+    redirect('/?denied=1');
+  }
+
+  const userRole = user?.role || 'user';
+  const requestedCustNo = resolvedSearchParams?.custNo?.trim() || '';
+
+  const [pageData, initialCustomerDetail] = await Promise.all([
+    getCustomersPageData(),
+    requestedCustNo ? getCustomerDetailData(requestedCustNo) : Promise.resolve(null),
+  ]);
 
   return (
     <div className="space-y-6">
       <CustomersMainView
         initialCustomers={pageData.customers}
-        initialPayments={pageData.payments}
-        initialSales={pageData.sales}
         metrics={pageData.metrics}
+        recentAudits={pageData.recentAudits}
+        initialCustomerDetail={initialCustomerDetail}
         userRole={userRole}
+        userRights={user?.rights || []}
       />
     </div>
   );

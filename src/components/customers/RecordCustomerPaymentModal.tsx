@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { recordCustomerPaymentAction } from '@/app/actions/customers';
 import { Button } from '@/components/ui/Button';
-import { formatDate } from '@/lib/utils';
+import { formatDate, formatUSD } from '@/lib/utils';
 import { X, Receipt, AlertCircle, Calendar } from 'lucide-react';
 
 interface RecordCustomerPaymentModalProps {
@@ -12,9 +12,14 @@ interface RecordCustomerPaymentModalProps {
   onClose: () => void;
   custNo: string | number;
   custName: string;
+  defaultOrNo?: string;
+  onSuccess?: () => void;
   eligibleTransactions: {
     transNo: string | number;
     salesDate: string;
+    saleTotal?: number;
+    paidAmount?: number;
+    remainingBalance?: number;
   }[];
 }
 
@@ -23,6 +28,8 @@ export function RecordCustomerPaymentModal({
   onClose,
   custNo,
   custName,
+  defaultOrNo = '',
+  onSuccess,
   eligibleTransactions,
 }: RecordCustomerPaymentModalProps) {
   const router = useRouter();
@@ -46,12 +53,12 @@ export function RecordCustomerPaymentModal({
       if (eligibleTransactions.length > 0) {
         setSelectedTransNo(eligibleTransactions[0].transNo);
       }
-      setOrNo('');
+      setOrNo(defaultOrNo || '');
       setAmount('');
       setPayDate(getTodayManila());
       setErrorMsg(null);
     }
-  }, [isOpen, eligibleTransactions]);
+  }, [isOpen, eligibleTransactions, defaultOrNo]);
 
   if (!isOpen) return null;
 
@@ -63,9 +70,9 @@ export function RecordCustomerPaymentModal({
     e.preventDefault();
     setErrorMsg(null);
 
-    const parsedOrNo = parseInt(orNo, 10);
-    if (isNaN(parsedOrNo) || parsedOrNo <= 0) {
-      setErrorMsg('OR number must be a positive integer (R-08).');
+    const cleanOr = orNo.trim().toUpperCase();
+    if (!cleanOr) {
+      setErrorMsg('OR number is required (R-08).');
       return;
     }
 
@@ -77,6 +84,19 @@ export function RecordCustomerPaymentModal({
 
     if (!selectedTransNo || selectedTransNo === 0 || selectedTransNo === '0') {
       setErrorMsg('Please select a valid sales transaction (R-05).');
+      return;
+    }
+
+    if (
+      currentSelectedSale &&
+      typeof currentSelectedSale.remainingBalance === 'number' &&
+      parsedAmount > currentSelectedSale.remainingBalance + 0.005
+    ) {
+      setErrorMsg(
+        `Payment amount cannot exceed remaining balance (${formatUSD(
+          currentSelectedSale.remainingBalance
+        )}).`
+      );
       return;
     }
 
@@ -98,10 +118,10 @@ export function RecordCustomerPaymentModal({
     setIsSubmitting(true);
     try {
       const result = await recordCustomerPaymentAction({
-        orNo: parsedOrNo,
+        orNo: cleanOr,
         payDate,
         amount: parsedAmount,
-        transNo: Number(selectedTransNo),
+        transNo: selectedTransNo,
         custNo,
       });
 
@@ -113,6 +133,7 @@ export function RecordCustomerPaymentModal({
 
       setIsSubmitting(false);
       onClose();
+      if (onSuccess) onSuccess();
       router.refresh();
     } catch {
       setErrorMsg('An unexpected error occurred while saving.');
@@ -181,6 +202,9 @@ export function RecordCustomerPaymentModal({
               {eligibleTransactions.map((t) => (
                 <option key={t.transNo} value={t.transNo}>
                   Transaction #{t.transNo} &mdash; {formatDate(t.salesDate)}
+                  {typeof t.remainingBalance === 'number'
+                    ? ` (Bal: ${formatUSD(t.remainingBalance)})`
+                    : ''}
                 </option>
               ))}
             </select>
@@ -195,14 +219,12 @@ export function RecordCustomerPaymentModal({
               OR No. <span className="text-rose-600">*</span>
             </label>
             <input
-              type="number"
-              min="1"
-              step="1"
+              type="text"
               required
               value={orNo}
               onChange={(e) => setOrNo(e.target.value)}
               className="w-full rounded-md border border-[#CCD5CD] bg-white px-3 py-2 text-xs font-mono text-[#17231F] focus:border-[#245B48] focus:ring-1 focus:ring-[#245B48]/30 focus:outline-none transition-all"
-              placeholder="e.g. 9127"
+              placeholder="e.g. OR000166 or 166"
             />
             <p className="text-[10px] text-[#52615B]">
               Official Receipt number (PAYMENT.ORNo). Unique, immutable once saved (R-08).
@@ -212,7 +234,7 @@ export function RecordCustomerPaymentModal({
           {/* Amount */}
           <div className="space-y-1">
             <label className="block font-semibold text-[#17231F]">
-              Amount (₱) <span className="text-rose-600">*</span>
+              Amount ($) <span className="text-rose-600">*</span>
             </label>
             <input
               type="number"

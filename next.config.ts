@@ -2,8 +2,13 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  outputFileTracingIncludes: {
+    '/api/**/*': ['./hope.db'],
+    '/**/*': ['./hope.db'],
+  },
   experimental: {
     cpus: 1,
+    optimizePackageImports: ['lucide-react'],
   },
   eslint: {
     ignoreDuringBuilds: true,
@@ -12,16 +17,6 @@ const nextConfig: NextConfig = {
     return [
       {
         source: '/dashboard',
-        destination: '/',
-        permanent: false,
-      },
-      {
-        source: '/reports',
-        destination: '/',
-        permanent: false,
-      },
-      {
-        source: '/reports/:path*',
         destination: '/',
         permanent: false,
       },

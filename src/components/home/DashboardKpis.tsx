@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { Modal } from '@/components/ui/Modal';
-import { formatPHP } from '@/lib/utils';
+import { formatDate, formatUSD } from '@/lib/utils';
 import type { HomeKPIData } from '@/lib/data/home';
 import { RightSideKpiPanel, type KpiCardItem } from '@/components/ui/RightSideKpiPanel';
 import {
@@ -16,92 +16,108 @@ import {
 
 interface DashboardKpisProps {
   kpis: HomeKPIData;
+  layout?: 'vertical' | 'grid';
 }
 
 type AuditCardType = 'sales' | 'transactions' | 'payments' | 'employees' | null;
 
-export function DashboardKpis({ kpis }: DashboardKpisProps) {
+export function DashboardKpis({ kpis, layout = 'grid' }: DashboardKpisProps) {
   const [activeAudit, setActiveAudit] = useState<AuditCardType>(null);
+
+  const hasSales = typeof kpis?.totalSales === 'number' && !isNaN(kpis.totalSales);
+  const hasTransactions = typeof kpis?.totalTransactions === 'number';
+  const hasPayments = typeof kpis?.totalPayments === 'number' && !isNaN(kpis.totalPayments);
+  const hasEmployees = typeof kpis?.activeEmployees === 'number';
+  const totalCustomersCount = kpis.totalCustomers ?? kpis.customerDistribution?.length ?? 0;
+  const totalReceiptsCount = kpis.totalReceipts ?? kpis.paymentsAudit?.length ?? 0;
+  const totalEmployeesCount = kpis.totalEmployees ?? kpis.employeesAudit?.length ?? kpis.activeEmployees;
+  const separatedEmployeesCount =
+    kpis.separatedEmployees ?? Math.max(0, totalEmployeesCount - kpis.activeEmployees);
+  const openBalanceDisplay =
+    kpis.openBalanceFormatted ||
+    formatUSD(Math.max(0, (kpis.totalSales || 0) - (kpis.totalPayments || 0)));
 
   const cards: KpiCardItem[] = [
     {
       id: 'sales',
       title: 'TOTAL SALES',
-      value: kpis.totalSalesFormatted,
-      subtext: 'Sum of 15 transactions',
+      value: hasSales ? kpis.totalSalesFormatted : '—',
+      subtext: hasSales ? `${kpis.totalTransactions} orders` : 'No data available',
       icon: ShoppingBag,
-      onClick: () => setActiveAudit('sales'),
-      clickable: true,
+      onClick: hasSales ? () => setActiveAudit('sales') : undefined,
+      clickable: hasSales,
     },
     {
       id: 'transactions',
       title: 'TOTAL TRANSACTIONS',
-      value: kpis.totalTransactions.toLocaleString(),
-      subtext: 'Across 5 customers',
+      value: hasTransactions ? kpis.totalTransactions.toLocaleString() : '—',
+      subtext: hasTransactions
+        ? totalCustomersCount > 0
+          ? `${totalCustomersCount} customer accounts`
+          : kpis.transactionsGrowth
+        : 'No data available',
       icon: Calculator,
-      onClick: () => setActiveAudit('transactions'),
-      clickable: true,
+      onClick: hasTransactions ? () => setActiveAudit('transactions') : undefined,
+      clickable: hasTransactions,
     },
     {
       id: 'payments',
       title: 'TOTAL PAYMENTS',
-      value: kpis.totalPaymentsFormatted,
-      subtext: '14 receipts recorded',
+      value: hasPayments ? kpis.totalPaymentsFormatted : '—',
+      subtext: hasPayments ? `${totalReceiptsCount} receipts` : 'No data available',
       icon: Receipt,
-      onClick: () => setActiveAudit('payments'),
-      clickable: true,
+      onClick: hasPayments ? () => setActiveAudit('payments') : undefined,
+      clickable: hasPayments,
     },
     {
       id: 'employees',
       title: 'ACTIVE EMPLOYEES',
-      value: kpis.activeEmployees.toString(),
-      subtext: '8 active staff members',
+      value: hasEmployees ? kpis.activeEmployees.toString() : '—',
+      subtext: hasEmployees
+        ? `${kpis.activeEmployees} active · ${separatedEmployeesCount} inactive`
+        : 'No data available',
       icon: Users,
-      onClick: () => setActiveAudit('employees'),
-      clickable: true,
+      onClick: hasEmployees ? () => setActiveAudit('employees') : undefined,
+      clickable: hasEmployees,
     },
   ];
 
   return (
     <>
       <RightSideKpiPanel
-        title="Database Stats Bar"
+        title="Live Monitoring Statistics"
         cards={cards}
+        layout={layout}
       />
 
       {/* 1. TOTAL SALES AUDIT MODAL */}
       <Modal
         isOpen={activeAudit === 'sales'}
         onClose={() => setActiveAudit(null)}
-        title="Total Sales Calculation"
+        title="Total Sales Breakdown"
         maxWidth="3xl"
       >
         <div className="space-y-4 font-sans text-xs">
-          {/* Key Grand Total Banner */}
+          {/* Summary Banner */}
           <div className="p-4 rounded-[4px] bg-[#041a24] dark:bg-surface-2 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <div className="text-[11px] font-mono uppercase tracking-wider text-slate-300">
-                Total Sales Revenue
+                Total Revenue
               </div>
               <div className="text-2xl font-bold font-mono text-white mt-0.5">
                 {kpis.totalSalesFormatted}
               </div>
+              <div className="text-[11px] text-slate-300 mt-1">
+                Sum of active order amounts based on product prices at the time of each sale.
+              </div>
             </div>
-            <div className="text-right sm:border-l sm:border-white/10 sm:pl-4">
-              <div className="text-[11px] font-mono text-slate-300">Total Transactions</div>
-              <div className="text-lg font-bold font-mono text-white">15 orders</div>
-            </div>
-          </div>
-
-          {/* Mathematical Proof Box */}
-          <div className="p-3 rounded-[4px] border border-black/10 dark:border-border bg-[#F8F9FA] dark:bg-surface-2 space-y-1">
-            <div className="text-[11px] font-mono font-semibold uppercase text-text">Formula Applied:</div>
-            <div className="font-mono text-[11px] text-[#041a24] dark:text-white bg-white dark:bg-surface-1 p-2 rounded border border-black/5 dark:border-border">
-              Total Sales = SUM( SalesDetail.quantity &times; (SELECT unitPrice FROM PriceHist WHERE effDate &le; Sales.salesDate ORDER BY effDate DESC LIMIT 1) )
+            <div className="text-right sm:border-l sm:border-white/10 sm:pl-4 shrink-0">
+              <div className="text-[11px] font-mono text-slate-300">Orders Counted</div>
+              <div className="text-lg font-bold font-mono text-white">{kpis.totalTransactions}</div>
             </div>
           </div>
 
-          {/* 15 Rows Ledger Table */}
+          {/* Sales Proof Ledger Table */}
           <div className="border border-black/10 dark:border-border rounded-[4px] overflow-hidden">
             <div className="max-h-64 overflow-y-auto">
               <table className="w-full text-left text-xs border-collapse">
@@ -111,7 +127,6 @@ export function DashboardKpis({ kpis }: DashboardKpisProps) {
                     <th className="py-2 px-3">Date</th>
                     <th className="py-2 px-3">Customer</th>
                     <th className="py-2 px-3 text-right">Order Amount</th>
-                    <th className="py-2 px-3 text-right">Running Total</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-black/5 dark:divide-border font-mono text-xs">
@@ -121,19 +136,16 @@ export function DashboardKpis({ kpis }: DashboardKpisProps) {
                         <td className="py-2 px-3 font-semibold text-[#041a24] dark:text-white">
                           #{s.transNo}
                         </td>
-                        <td className="py-2 px-3 text-[#41555f] dark:text-slate-300">{s.salesDate}</td>
+                        <td className="py-2 px-3 text-[#41555f] dark:text-slate-300">{formatDate(s.salesDate)}</td>
                         <td className="py-2 px-3 font-sans text-[#041a24] dark:text-white">{s.custName}</td>
                         <td className="py-2 px-3 text-right text-[#041a24] dark:text-white font-semibold">
                           {s.totalAmountFormatted}
-                        </td>
-                        <td className="py-2 px-3 text-right text-emerald-700 dark:text-emerald-400 font-bold">
-                          {s.runningTotalFormatted}
                         </td>
                       </tr>
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={5} className="py-4 text-center text-text-muted">
+                      <td colSpan={4} className="py-4 text-center text-text-muted">
                         Sales audit details loading...
                       </td>
                     </tr>
@@ -151,7 +163,7 @@ export function DashboardKpis({ kpis }: DashboardKpisProps) {
           <div className="flex justify-end pt-2">
             <Link
               href="/sales"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[#041a24] dark:bg-white text-white dark:text-[#041a24] text-xs font-medium hover:opacity-90 transition-opacity"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[#041a24] hover:bg-[#1c313b] text-white dark:bg-primary-bg dark:hover:bg-[#EFE2C4] dark:text-primary-fg border border-transparent dark:border-[#E6D5B3] text-xs font-medium transition-colors"
             >
               <span>View All Invoices in Sales Panel</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -226,7 +238,7 @@ export function DashboardKpis({ kpis }: DashboardKpisProps) {
           <div className="flex justify-end pt-2">
             <Link
               href="/customers"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[#041a24] dark:bg-white text-white dark:text-[#041a24] text-xs font-medium hover:opacity-90 transition-opacity"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[#041a24] hover:bg-[#1c313b] text-white dark:bg-primary-bg dark:hover:bg-[#EFE2C4] dark:text-primary-fg border border-transparent dark:border-[#E6D5B3] text-xs font-medium transition-colors"
             >
               <span>View Customer Accounts</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -265,7 +277,7 @@ export function DashboardKpis({ kpis }: DashboardKpisProps) {
                 Outstanding Balance
               </div>
               <div className="text-lg font-bold font-mono text-amber-400 mt-0.5">
-                ₱480,480.00
+                {openBalanceDisplay}
               </div>
             </div>
           </div>
@@ -279,7 +291,6 @@ export function DashboardKpis({ kpis }: DashboardKpisProps) {
                     <th className="py-2 px-3">Payment Date</th>
                     <th className="py-2 px-3">Applied To Trans</th>
                     <th className="py-2 px-3 text-right">Amount Paid</th>
-                    <th className="py-2 px-3 text-right">Running Total</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-black/5 dark:divide-border font-mono text-xs">
@@ -289,19 +300,16 @@ export function DashboardKpis({ kpis }: DashboardKpisProps) {
                         <td className="py-2 px-3 font-semibold text-[#041a24] dark:text-white">
                           OR#{p.orNo}
                         </td>
-                        <td className="py-2 px-3 text-[#41555f] dark:text-slate-300">{p.payDate}</td>
+                        <td className="py-2 px-3 text-[#41555f] dark:text-slate-300">{formatDate(p.payDate)}</td>
                         <td className="py-2 px-3 text-[#041a24] dark:text-white">Sale #{p.transNo}</td>
                         <td className="py-2 px-3 text-right text-[#041a24] dark:text-white font-semibold">
                           {p.amountFormatted}
-                        </td>
-                        <td className="py-2 px-3 text-right text-emerald-700 dark:text-emerald-400 font-bold">
-                          {p.runningTotalFormatted}
                         </td>
                       </tr>
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={5} className="py-4 text-center text-text-muted">
+                      <td colSpan={4} className="py-4 text-center text-text-muted">
                         Receipt data loading...
                       </td>
                     </tr>
@@ -314,7 +322,7 @@ export function DashboardKpis({ kpis }: DashboardKpisProps) {
           <div className="flex justify-end pt-2">
             <Link
               href="/customers"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[#041a24] dark:bg-white text-white dark:text-[#041a24] text-xs font-medium hover:opacity-90 transition-opacity"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[#041a24] hover:bg-[#1c313b] text-white dark:bg-primary-bg dark:hover:bg-[#EFE2C4] dark:text-primary-fg border border-transparent dark:border-[#E6D5B3] text-xs font-medium transition-colors"
             >
               <span>View Customer Receivables</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -327,7 +335,7 @@ export function DashboardKpis({ kpis }: DashboardKpisProps) {
       <Modal
         isOpen={activeAudit === 'employees'}
         onClose={() => setActiveAudit(null)}
-        title="Personnel & Headcount Audit"
+        title="Employee Headcount Summary"
         maxWidth="3xl"
       >
         <div className="space-y-4 font-sans text-xs">
@@ -337,7 +345,7 @@ export function DashboardKpis({ kpis }: DashboardKpisProps) {
                 Active Staff
               </div>
               <div className="text-xl font-bold font-mono text-white mt-0.5">
-                10 Total Staff &minus; 2 Separations = 8 Active
+                {kpis.activeEmployees} Active &bull; {separatedEmployeesCount} Separated ({totalEmployeesCount} Total)
               </div>
             </div>
           </div>
@@ -368,12 +376,12 @@ export function DashboardKpis({ kpis }: DashboardKpisProps) {
                         <td className="py-2 px-3 text-[#41555f] dark:text-slate-300">{e.jobDesc}</td>
                         <td className="py-2 px-3 text-center">
                           {e.status === 'Active' ? (
-                            <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold bg-[#041a24] dark:bg-white text-white dark:text-[#041a24]">
+                            <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold bg-[#041a24] dark:bg-primary-bg text-white dark:text-primary-fg border border-transparent dark:border-[#E6D5B3]">
                               Active
                             </span>
                           ) : (
                             <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300 border border-red-300 dark:border-red-800">
-                              Separated ({e.sepDate})
+                              Separated ({formatDate(e.sepDate)})
                             </span>
                           )}
                         </td>
@@ -394,7 +402,7 @@ export function DashboardKpis({ kpis }: DashboardKpisProps) {
           <div className="flex justify-end pt-2">
             <Link
               href="/employees"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[#041a24] dark:bg-white text-white dark:text-[#041a24] text-xs font-medium hover:opacity-90 transition-opacity"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[#041a24] hover:bg-[#1c313b] text-white dark:bg-primary-bg dark:hover:bg-[#EFE2C4] dark:text-primary-fg border border-transparent dark:border-[#E6D5B3] text-xs font-medium transition-colors"
             >
               <span>Open Employee Directory</span>
               <ArrowRight className="w-3.5 h-3.5" />

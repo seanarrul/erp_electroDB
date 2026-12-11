@@ -1,0 +1,36 @@
+#Test Cases: Job History, Effective Date, and Salary Tracking (S3-TST-03)
+
+
+JH-01: Record Job Promotion or Department Transfer
+Feature: Job History Logging
+Pre-conditions: An active employee exists with an initial job assignment
+Test Steps:
+1. Open the employee profile and initiate a job update, promotion, or transfer
+2. Select a new Job Title or Department, enter an Effective Date, and save
+3. Open the employee Job History tab
+Expected Result: Current employee profile reflects the new job title and department, and Job History logs the previous role, new role, and effective date.
+
+JH-02: Record Salary Adjustment with Effective Date
+Feature: Salary History Tracking
+Pre-conditions: An active employee exists with a starting salary
+Test Steps:
+1. Update the employee salary to a new amount and set the Effective Date
+2. Save the update
+3. View the employee Job History log
+Expected Result: Employee current salary updates to the new value, and the Job History records the old salary, new salary, and exact effective date without overwriting prior records.
+
+JH-03: Effective Date Chronological Ordering
+Feature: Audit Trail Ordering
+Pre-conditions: An employee has multiple job or salary changes across different dates
+Test Steps:
+1. Open the employee Job History view
+Expected Result: All historical job and salary entries are sorted cleanly in chronological order based on their effective dates.
+
+JH-04: Effective Date and Salary Validation
+Feature: Input Validation
+Pre-conditions: Job or salary update form is open
+Test Steps:
+1. Attempt to submit a negative salary, non-numeric value, or leave the Effective Date blank
+2. Click Save
+Expected Result: System blocks submission and displays clear validation error messages requiring a valid effective date and positive salary figure.
+
