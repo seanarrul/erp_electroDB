@@ -1,3 +1,4 @@
+
 'use client';
 
 import React from 'react';
@@ -43,7 +44,7 @@ const ACTION_MODULES: ModuleName[] = [
 
 export function QuickActions({ userRole, userRights = [] }: QuickActionsProps) {
   return (
-    <div
+    <nav
       aria-label="Quick Actions"
       className="w-full rounded-2xl border border-border bg-surface-1/90 dark:bg-surface-1 backdrop-blur-md p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-8px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_8px_24px_-8px_rgba(0,0,0,0.35)] select-none font-sans transition-colors duration-150"
     >
@@ -60,7 +61,7 @@ export function QuickActions({ userRole, userRights = [] }: QuickActionsProps) {
       </div>
 
       {/* Action Row / Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
         {ACTION_MODULES.map((modName) => {
           const meta = MODULE_METADATA[modName];
           const hasAccess = canAccess(userRole, modName, userRights);
@@ -113,6 +114,6 @@ export function QuickActions({ userRole, userRights = [] }: QuickActionsProps) {
           );
         })}
       </div>
-    </div>
+    </nav>
   );
 }
